@@ -4,7 +4,8 @@ Microvisor is a Linux Security Module (LSM) that protects browser profile files
 such as cookies, history, and local storage from direct access by other
 processes, even when they run as the same desktop user. It implements the core
 data protection of [Microvisor for SELinux](https://github.com/nexryai/microvisor)
-in Rust and runs without SELinux or a userspace policy manager.
+in Rust and runs without SELinux or a background service. The optional
+`microvisor-rules` tool generates filesystem label rules from a YAML file.
 
 ## How protection works
 
@@ -91,6 +92,36 @@ save and reopen its profile; `ls /var/lib/microvisor/chromium` from an
 ordinary terminal as `alice` should fail with `Permission denied`.
 Mark separate cache directories with the same data label if they also need
 protection. Use a different ID for each browser that should have separate access.
+
+## Generate rules from `/etc/microvisor.yml`
+
+Create the data directories before applying rules. List the actual native
+browser binary and its data directories in `/etc/microvisor.yml`:
+
+```yaml
+schema_version: 1
+profiles:
+  - id: 1
+    executable: /usr/lib64/chromium-browser/chromium-browser
+    data_directories:
+      - /var/lib/microvisor/chromium
+```
+
+IDs are numeric and unique. This is the native LSM schema; it does not use
+the UUIDs or SELinux domain and role fields from the SELinux tool.
+
+```sh
+cargo build --locked --release --manifest-path userspace/Cargo.toml
+userspace/target/release/microvisor-rules > microvisor-labels.sh
+```
+
+The program only emits a shell script. Review it before running
+`sudo sh microvisor-labels.sh` while Microvisor is inactive and browsers are
+stopped. Use trusted paths on local filesystems without nested mounts; the
+recursive commands label symlinks themselves and do not follow them.
+The generated script requires `find` and `setfattr` (usually provided by the
+`attr` package). It stops at the first failing command without rolling back
+earlier changes. Removing a YAML entry does not remove existing labels.
 
 ## Migrate or maintain a profile
 
