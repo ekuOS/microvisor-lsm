@@ -1,19 +1,50 @@
-# Rust LSM overlay
+# Microvisor
 
-Microvisor is a built-in Rust LSM for protecting browser profiles on
-[Linux stable v7.3.6](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/?h=v7.3.6).
-Like [Microvisor for SELinux](https://github.com/nexryai/microvisor), it
-restricts direct access to application data, including access by other
-processes running as the same desktop user. It does not require SELinux.
-`security/microvisor/policy.rs` makes the policy decisions; `hooks.c` connects
-them to the kernel. A separate `security/rust-example` LSM demonstrates the
-`syslog` hook and can be enabled independently.
+Microvisor is a Linux Security Module (LSM) that protects browser profile files
+such as cookies, history, and local storage from direct access by other
+processes, even when they run as the same desktop user. It implements the core
+data protection of [Microvisor for SELinux](https://github.com/nexryai/microvisor)
+in Rust and runs without SELinux or a userspace policy manager.
+
+## How protection works
+
+Microvisor pairs a browser executable with its data through the
+`security.microvisor` extended attribute. For example, running a trusted
+native executable marked `exec:1` assigns profile 1 to the process. Files
+marked `data:1` are accessible only to that profile, subject to normal Unix
+permissions. Profile IDs are decimal integers from `1` to `2147483647`,
+without leading zeros or a trailing newline. Unix group membership and
+setgid bits do not select the profile.
+
+- **Process identity:** The profile survives `fork` and Unix credential
+  changes. Executing an unmarked program clears it. Only mark trusted,
+  root-owned native binaries and helpers that need access. Entering a new
+  profile requires a trusted executable mount and a safe `exec` from the
+  initial user namespace, and enables secure exec. For example, an
+  unprofiled process with `no_new_privs` cannot enter.
+- **Persistent data labels:** New files and subdirectories inherit the
+  parent's data label. A hard link shares the file's label, and moving or
+  linking a file into a protected directory requires a matching label.
+  Malformed or unreadable labels deny access. Use ext4, XFS, or Btrfs
+  directly, without stacked mounts over the data.
+- **Process and descriptor access:** `CONFIG_MICROVISOR_PTRACE` and
+  `CONFIG_MICROVISOR_FD` are enabled by default. They restrict cross-profile
+  tracing and the receipt or use of descriptors opened by the browser.
+  These are system-wide switches; an unmarked helper may be unable to use
+  inherited browser descriptors.
+
+### Scope
+
+Microvisor protects labeled files from direct access. Code running inside the
+browser profile, extensions, debugging APIs, IPC, and browser command-line
+options that export data remain trusted. Existing memory mappings are not
+revoked. Executables sharing a profile ID can access the same labeled data.
 
 ## Build into the kernel
 
-From the root of this repository, set `KERNEL` to the path of the extracted
-Linux 7.3.6 source tree. The patch updates the existing Kconfig and Kbuild
-files, the LSM count, and the Rust module declarations.
+The overlay targets
+[Linux stable v7.3.6](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/?h=v7.3.6).
+From the repository root, set `KERNEL` to the extracted source tree:
 
 ```sh
 KERNEL=/path/to/linux-7.3.6
@@ -40,13 +71,7 @@ make LLVM=1 -j"$(nproc)"
 If you use the `lsm=` boot parameter, add `microvisor` to that list too.
 With securityfs mounted, `/sys/kernel/security/lsm` should list `microvisor`.
 
-## Give a browser its own data directory
-
-Choose a profile ID from `1` through `2147483647`. The `security.microvisor`
-extended attribute takes a plain ASCII value: `exec:1` marks a native browser
-executable and `data:1` marks its data. Use decimal IDs without leading zeros
-or a trailing newline. Unix ownership, group membership, and setgid bits do
-not select the profile. Normal Unix access checks still apply.
+## Set up a Chromium profile
 
 For example, provision a **fresh** Chromium profile on ext4, XFS, or Btrfs
 while Microvisor is inactive. Substitute the actual package binary (not a
@@ -59,43 +84,33 @@ sudo setfattr -n security.microvisor -v data:1 /var/lib/microvisor/chromium
 sudo setfattr -n security.microvisor -v exec:1 /usr/lib64/chromium-browser/chromium-browser
 ```
 
-After booting with Microvisor active, stop any existing Chromium instance.
-As `alice`, launch the marked browser with
+With Microvisor active and no other Chromium instance running, launch the
+marked browser as `alice` with
 `--user-data-dir=/var/lib/microvisor/chromium`. The browser should be able to
 save and reopen its profile; `ls /var/lib/microvisor/chromium` from an
 ordinary terminal as `alice` should fail with `Permission denied`.
 Mark separate cache directories with the same data label if they also need
-protection. Different browsers can use different IDs. Profiles sharing
-one executable label can access each other's data, subject to normal DAC.
+protection. Use a different ID for each browser that should have separate access.
 
-- The browser keeps its profile across fork and Unix credential changes.
-  On exec, an unmarked program loses the profile. Only mark trusted,
-  root-owned native binaries and helpers that actually need the data.
-  Entering a new profile requires a trusted executable mount and a safe
-  exec from the initial user namespace; for example, an unprofiled process
-  with `no_new_privs` cannot enter. Entering enables secure exec.
-- Label **every existing inode**, not just the directory, during migration.
-  New files and subdirectories inherit `data:<id>` as a persistent xattr
-  during creation. A file moved or linked into a protected directory must
-  already have the matching label. As in SELinux's `d_instantiate` and
-  `inode_init_security` hooks, Microvisor loads labels into inode security
-  blobs and supplies xattrs to the filesystem at creation time. Malformed
-  or unreadable labels deny access. Labeling is supported on the three local
-  filesystems above; use them directly, without stacked mounts over the data.
-- Existing GID-only deployments **must be relabeled before booting this
-  version**: old GIDs have no policy meaning. With the browser stopped and
-  Microvisor inactive, label the actual executable and each existing profile
-  inode (including symlinks themselves). Confirm labels with
-  `getfattr -n security.microvisor PATH`. Preserve them across backups and
-  package upgrades. Active Microvisor rejects manual label changes, even by
-  root; boot without it to provision, change, or remove labels.
-- `CONFIG_MICROVISOR_PTRACE` and `CONFIG_MICROVISOR_FD` are on by default.
-  They restrict cross-profile tracing and receiving or using files opened by
-  the browser (including reads, writes, ioctls and file mappings). These are
-  system-wide switches. Inherited browser descriptors may therefore be
-  unusable by an unmarked external helper.
-- This protects labeled files from direct access. It is not a browser
-  sandbox: code running in the browser profile, extensions, debugging APIs,
-  IPC, and browser command-line options that export data remain trusted.
-  Already established mappings are not revoked. For offline maintenance or
-  recovery, stop the browser and boot without `microvisor` in the LSM list.
+## Migrate or maintain a profile
+
+Stop the browser and boot without `microvisor` in the active LSM list before
+adding, changing, or removing labels. While active, Microvisor rejects manual
+label changes, including changes by root.
+
+When migrating an existing profile, label **every existing inode**,
+including symlinks themselves, as well as the browser executable.
+**Old GID-only deployments must be relabeled before booting this version.**
+Verify labels with `getfattr -n security.microvisor PATH`. Preserve labels
+when restoring a backup, and verify that package updates have not replaced
+the labeled executable with an unlabeled one.
+
+## Implementation
+
+The Rust policy is in `security/microvisor/policy.rs`; `hooks.c` connects it
+to the kernel and handles credential and inode security storage. Like SELinux,
+Microvisor loads labels at inode instantiation and supplies persistent labels
+to the filesystem at inode creation. CI builds the kernel with SELinux disabled
+and boots an ext4 VM to test profile transitions, label inheritance, and access
+restrictions. The independent `security/rust-example/` LSM demonstrates the
+Rust `syslog` hook.
