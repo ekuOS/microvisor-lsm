@@ -13,5 +13,5 @@ the VM tests with `clang++ -fuse-ld=lld`.
 
 Write C++ tests in C++23. Use four-space indentation, trailing return types
 and `noexcept` for non-throwing helpers. Keep test helpers in an anonymous
-namespace and use `test::check` from `tests/check.hpp` with descriptive
+namespace and use `test::check` from `linux/tests/check.hpp` with descriptive
 failure messages.

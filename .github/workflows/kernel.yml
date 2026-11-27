@@ -40,8 +40,8 @@ jobs:
           tar -xJf linux.tar.xz
           kernel="linux-${KERNEL_VERSION}"
           patch --batch --forward -d "$kernel" -p1 < "linux-${KERNEL_VERSION}.patch"
-          cp rust/kernel/lsm.rs "$kernel/rust/kernel/"
-          cp -r security/{microvisor,rust-example} "$kernel/security/"
+          cp linux/rust/kernel/lsm.rs "$kernel/rust/kernel/"
+          cp -r linux/security/{microvisor,rust-example} "$kernel/security/"
 
       - name: Enable both Rust LSMs without SELinux
         working-directory: linux-${{ env.KERNEL_VERSION }}
@@ -74,7 +74,7 @@ jobs:
         working-directory: linux-${{ env.KERNEL_VERSION }}
         run: |
           clang++ -std=c++23 -fuse-ld=lld -static -O2 -Wall -Wextra -Werror \
-            ../tests/microvisor-init.cpp -o test-init
+            ../linux/tests/microvisor-init.cpp -o test-init
           mkdir -p tree/{dev,profile,scratch}
           for exe in init app other helper; do install -m 0755 test-init "tree/$exe"; done
           touch tree/{data,other-data,ordinary,malformed,scratch/incoming}

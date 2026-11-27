@@ -49,8 +49,8 @@ From the repository root, set `KERNEL` to the extracted source tree:
 ```sh
 KERNEL=/path/to/linux-7.3.6
 patch -d "$KERNEL" -p1 < linux-7.3.6.patch
-cp -r rust/kernel/lsm.rs "$KERNEL/rust/kernel/"
-cp -r security/microvisor security/rust-example "$KERNEL/security/"
+cp linux/rust/kernel/lsm.rs "$KERNEL/rust/kernel/"
+cp -r linux/security/microvisor linux/security/rust-example "$KERNEL/security/"
 cd "$KERNEL"
 make LLVM=1 rustavailable
 ```
@@ -107,10 +107,10 @@ the labeled executable with an unlabeled one.
 
 ## Implementation
 
-The Rust policy is in `security/microvisor/policy.rs`; `hooks.c` connects it
+The Rust policy is in `linux/security/microvisor/policy.rs`; `hooks.c` connects it
 to the kernel and handles credential and inode security storage. Like SELinux,
 Microvisor loads labels at inode instantiation and supplies persistent labels
 to the filesystem at inode creation. CI builds the kernel with SELinux disabled
 and boots an ext4 VM to test profile transitions, label inheritance, and access
-restrictions. The independent `security/rust-example/` LSM demonstrates the
+restrictions. The independent `linux/security/rust-example/` LSM demonstrates the
 Rust `syslog` hook.
