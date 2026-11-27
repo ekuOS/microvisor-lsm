@@ -1,0 +1,54 @@
+--- a/include/linux/lsm_count.h
++++ b/include/linux/lsm_count.h
+@@ -96,6 +96,12 @@
+ #define EVM_ENABLED
+ #endif
+ 
++#if IS_ENABLED(CONFIG_SECURITY_RUST_EXAMPLE)
++#define RUST_EXAMPLE_ENABLED 1,
++#else
++#define RUST_EXAMPLE_ENABLED
++#endif
++
+ #if IS_ENABLED(CONFIG_SECURITY_IPE)
+ #define IPE_ENABLED 1,
+ #else
+@@ -124,6 +130,7 @@
+ 		LANDLOCK_ENABLED	\
+ 		IMA_ENABLED		\
+ 		EVM_ENABLED		\
++		RUST_EXAMPLE_ENABLED	\
+ 		IPE_ENABLED)
+ 
+ #else
+--- a/rust/kernel/lib.rs
++++ b/rust/kernel/lib.rs
+@@ -97,6 +97,8 @@
+ #[cfg(CONFIG_KUNIT)]
+ pub mod kunit;
+ pub mod list;
++#[cfg(CONFIG_SECURITY)]
++pub mod lsm;
+ pub mod maple_tree;
+ pub mod miscdevice;
+ pub mod mm;
+--- a/security/Kconfig
++++ b/security/Kconfig
+@@ -227,6 +227,7 @@
+ source "security/safesetid/Kconfig"
+ source "security/lockdown/Kconfig"
+ source "security/landlock/Kconfig"
++source "security/rust-example/Kconfig"
+ source "security/ipe/Kconfig"
+ 
+ source "security/integrity/Kconfig"
+--- a/security/Makefile
++++ b/security/Makefile
+@@ -25,6 +25,7 @@
+ obj-$(CONFIG_CGROUPS)			+= device_cgroup.o
+ obj-$(CONFIG_BPF_LSM)			+= bpf/
+ obj-$(CONFIG_SECURITY_LANDLOCK)		+= landlock/
++obj-$(CONFIG_SECURITY_RUST_EXAMPLE)	+= rust-example/
+ obj-$(CONFIG_SECURITY_IPE)		+= ipe/
+ 
+ # Object integrity file lists

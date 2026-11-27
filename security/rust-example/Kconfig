@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SECURITY_RUST_EXAMPLE
+	bool "Rust example LSM: prevent clearing the kernel log"
+	depends on SECURITY && RUST && PRINTK
+	help
+	  Build a Rust policy that denies the syslog clear and read-clear
+	  operations. Add rust-example to the active LSM list to enable it.
