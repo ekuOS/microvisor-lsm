@@ -1,16 +1,18 @@
-# Rust LSM オーバーレイ
+# Rust LSM overlay
 
-[Linux stable v7.3.6](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/?h=v7.3.6)
-向けの組み込み LSM の例。`rust/kernel/lsm.rs` が提供する `SyslogPolicy` を実装し、
-`lsm_syslog_hook!` で C ABI のコールバックを生成する。現在対応するフックは
-`syslog`。`security/rust-example/policy.rs` はログをクリアする操作と
-読み取りながらクリアする操作だけを `EPERM` で拒否する。他の操作では
-既存の権限チェックや他の LSM の判定がそのまま適用される。
+This overlay provides an example built-in Linux Security Module (LSM) for
+[Linux stable v7.3.6](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/?h=v7.3.6).
+The framework currently supports the `syslog` hook. Implement `SyslogPolicy`
+from `rust/kernel/lsm.rs` and use `lsm_syslog_hook!` to generate a C ABI
+callback. The example in `security/rust-example/policy.rs` rejects the clear and
+read-and-clear operations with `EPERM`. Existing permission checks and other
+LSMs still apply to all other operations.
 
-## カーネルへの組み込み
+## Build into the kernel
 
-このリポジトリのルートで、`KERNEL` に展開済みの Linux 7.3.6 のパスを指定する。
-パッチは既存の Kconfig、Kbuild、LSM 数の集計、Rust モジュール宣言を更新する。
+From the root of this repository, set `KERNEL` to the path of the extracted
+Linux 7.3.6 source tree. The patch updates the existing Kconfig and Kbuild
+files, the LSM count, and the Rust module declarations.
 
 ```sh
 KERNEL=/path/to/linux-7.3.6
@@ -21,8 +23,8 @@ cd "$KERNEL"
 make LLVM=1 rustavailable
 ```
 
-既存の `.config`（新規なら `make LLVM=1 defconfig`）を基に設定し、
-現在の LSM リストを保ったまま例を末尾に追加する。
+Start with an existing `.config`, or run `make LLVM=1 defconfig` to create
+one. Enable the example and append it to the existing LSM list.
 
 ```sh
 scripts/config -e SECURITY -e SECURITYFS -e PRINTK -e RUST -e SECURITY_RUST_EXAMPLE
@@ -34,13 +36,14 @@ grep '^CONFIG_SECURITY_RUST_EXAMPLE=y$' .config
 make LLVM=1 -j"$(nproc)"
 ```
 
-`lsm=` 起動引数を使う場合は、そちらのリストにも `rust-example` を追加する。
-起動後、securityfs をマウントした状態で `/sys/kernel/security/lsm` に
-`rust-example` が含まれることを確認できる。検証用 VM では、通常ログを読める
-管理者で `dmesg --syslog` が成功し、`dmesg --syslog --clear` が
-`Operation not permitted` になることを確認する。
+If you use the `lsm=` kernel command-line parameter, add `rust-example` to
+that list too. After booting with securityfs mounted, check that
+`/sys/kernel/security/lsm` lists `rust-example`. In a test VM, use an
+administrator account that can normally read the kernel log. Verify that
+`dmesg --syslog` succeeds and `dmesg --syslog --clear` fails with
+`Operation not permitted`.
 
-別のポリシーを追加する場合は、例の `hooks.c` と同様に、固有の名前・ID と
-コールバックを `LSM_HOOK_INIT`、`security_add_hooks`、`DEFINE_LSM` で登録する。
-例の ID はこのオーバーレイ専用。新しい LSM も `include/linux/lsm_count.h` の
-集計に含めること。
+To add another LSM, follow the example in `hooks.c`: give it a unique name
+and ID, and register its callback using `LSM_HOOK_INIT`,
+`security_add_hooks`, and `DEFINE_LSM`. The example's ID is private to this
+overlay. Include each new LSM in the count in `include/linux/lsm_count.h`.

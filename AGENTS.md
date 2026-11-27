@@ -1,8 +1,9 @@
-# 作業方針
+# Contribution workflow
 
-変更はレビューできる小さな単位に分け、ひとまとまりの変更ができるたびに
-`git commit -S` で署名済みコミットを作成する。
+Split changes into small, reviewable units and use `git commit -S` to sign
+each commit as you complete it.
 
-変更に対応する CI を追加・更新し、ローカルで可能な検証を済ませてから
-作業ブランチを Push する。Push したコミットの CI を完了まで監視し、
-失敗したらログを確認して修正し、再度 Push して結果を確認する。
+Add or update CI to cover your changes. Run the checks you can locally before
+pushing your working branch. Monitor the pushed commit's CI run until it
+finishes. If it fails, inspect the logs, fix the issue, push again, and verify
+the new run.
