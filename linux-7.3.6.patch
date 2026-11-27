@@ -1,9 +1,42 @@
+--- a/include/linux/args.h
++++ b/include/linux/args.h
+@@ -6,9 +6,9 @@
+ /*
+  * How do these macros work?
+  *
+- * In __COUNT_ARGS() _0 to _15 are just placeholders from the start
++ * In __COUNT_ARGS() _0 to _16 are just placeholders from the start
+  * in order to make sure _n is positioned over the correct number
+- * from 15 to 0 (depending on X, which is a variadic argument list).
++ * from 16 to 0 (depending on X, which is a variadic argument list).
+  * They serve no purpose other than occupying a position. Since each
+  * macro parameter must have a distinct identifier, those identifiers
+  * are as good as any.
+@@ -17,9 +17,9 @@
+  * that as _n.
+  */
+ 
+-/* This counts to 15. Any more, it will return 16th argument. */
+-#define __COUNT_ARGS(_0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _n, X...) _n
+-#define COUNT_ARGS(X...) __COUNT_ARGS(, ##X, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0)
++/* This counts to 16. Any more, it will return 17th argument. */
++#define __COUNT_ARGS(_0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _n, X...) _n
++#define COUNT_ARGS(X...) __COUNT_ARGS(, ##X, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0)
+ 
+ /* Concatenate two parameters, but allow them to be expanded beforehand. */
+ #define __CONCAT(a, b) a ## b
 --- a/include/linux/lsm_count.h
 +++ b/include/linux/lsm_count.h
-@@ -96,6 +96,12 @@
+@@ -96,6 +96,18 @@
  #define EVM_ENABLED
  #endif
  
++#if IS_ENABLED(CONFIG_SECURITY_MICROVISOR)
++#define MICROVISOR_ENABLED 1,
++#else
++#define MICROVISOR_ENABLED
++#endif
++
 +#if IS_ENABLED(CONFIG_SECURITY_RUST_EXAMPLE)
 +#define RUST_EXAMPLE_ENABLED 1,
 +#else
@@ -13,10 +46,11 @@
  #if IS_ENABLED(CONFIG_SECURITY_IPE)
  #define IPE_ENABLED 1,
  #else
-@@ -124,6 +130,7 @@
+@@ -124,6 +136,8 @@
  		LANDLOCK_ENABLED	\
  		IMA_ENABLED		\
  		EVM_ENABLED		\
++		MICROVISOR_ENABLED	\
 +		RUST_EXAMPLE_ENABLED	\
  		IPE_ENABLED)
  
@@ -34,20 +68,22 @@
  pub mod mm;
 --- a/security/Kconfig
 +++ b/security/Kconfig
-@@ -227,6 +227,7 @@
+@@ -227,6 +227,8 @@
  source "security/safesetid/Kconfig"
  source "security/lockdown/Kconfig"
  source "security/landlock/Kconfig"
++source "security/microvisor/Kconfig"
 +source "security/rust-example/Kconfig"
  source "security/ipe/Kconfig"
  
  source "security/integrity/Kconfig"
 --- a/security/Makefile
 +++ b/security/Makefile
-@@ -25,6 +25,7 @@
+@@ -25,6 +25,8 @@
  obj-$(CONFIG_CGROUPS)			+= device_cgroup.o
  obj-$(CONFIG_BPF_LSM)			+= bpf/
  obj-$(CONFIG_SECURITY_LANDLOCK)		+= landlock/
++obj-$(CONFIG_SECURITY_MICROVISOR)	+= microvisor/
 +obj-$(CONFIG_SECURITY_RUST_EXAMPLE)	+= rust-example/
  obj-$(CONFIG_SECURITY_IPE)		+= ipe/
  

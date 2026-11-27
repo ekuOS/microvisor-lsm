@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SECURITY_MICROVISOR
+	bool "Microvisor application data protection"
+	depends on SECURITY && RUST && MULTIUSER
+	help
+	  Reserve initial-namespace GIDs 60000-60999 for protected data and
+	  61000-61999 for the matching browser executables. See the
+	  overlay README before enabling microvisor in the active LSM list.
+
+config MICROVISOR_PTRACE
+	bool "Restrict ptrace access to protected applications"
+	depends on SECURITY_MICROVISOR
+	default y
+
+config MICROVISOR_FD
+	bool "Restrict use of descriptors opened by protected applications"
+	depends on SECURITY_MICROVISOR
+	default y
