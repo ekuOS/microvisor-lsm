@@ -5,14 +5,87 @@
 #include <linux/lsm_hooks.h>
 #include <linux/mount.h>
 #include <linux/personality.h>
+#include <linux/xattr.h>
+#include <linux/magic.h>
 
-extern int microvisor_exec(u32 old, u32 group, bool trusted, bool safe_transition);
-extern int microvisor_access(u32 subject, u32 inode_group, u32 target);
-extern int microvisor_insert(u32 directory, u32 incoming, bool inherits);
+#define MV_XATTR XATTR_SECURITY_PREFIX "microvisor"
+
+extern int microvisor_decode(const u8 *value, size_t len);
+extern int microvisor_exec(u32 old, int label, bool trusted, bool safe_transition);
+extern int microvisor_access(u32 subject, int label, u32 target);
+extern int microvisor_insert(int directory, int incoming);
 
 static struct lsm_blob_sizes blobs __ro_after_init = {
 	.lbs_cred = sizeof(u32),
+	.lbs_inode = sizeof(int),
+	.lbs_xattr_count = 1,
 };
+
+static int *inode_label(const struct inode *inode)
+{
+	return inode->i_security + blobs.lbs_inode;
+}
+
+/* These local filesystems persist security_inode_init_security() xattrs. */
+static bool label_fs(const struct inode *inode)
+{
+	switch (inode->i_sb->s_magic) {
+	case EXT4_SUPER_MAGIC:
+	case BTRFS_SUPER_MAGIC:
+	case XFS_SUPER_MAGIC:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static int alloc_label(struct inode *inode)
+{
+	/* No access on a labeling filesystem until the label has been read. */
+	*inode_label(inode) = label_fs(inode) ? INT_MIN : 0;
+	return 0;
+}
+
+static void load_label(struct dentry *dentry, struct inode *inode)
+{
+	u8 value[15]; /* "data:" followed by at most ten decimal digits */
+	int len, label;
+
+	if (!inode || !label_fs(inode) || READ_ONCE(*inode_label(inode)) != INT_MIN)
+		return;
+	len = __vfs_getxattr(dentry, inode, MV_XATTR, value, sizeof(value));
+	if (len == -ENODATA)
+		label = 0;
+	else if (len < 0)
+		label = INT_MIN;
+	else
+		label = microvisor_decode(value, len);
+	WRITE_ONCE(*inode_label(inode), label);
+}
+
+static int inherit_label(struct inode *inode, struct inode *dir, const struct qstr *name,
+			 struct xattr *xattrs, int *count)
+{
+	int parent = READ_ONCE(*inode_label(dir));
+	struct xattr *xattr;
+
+	if (parent == INT_MIN)
+		return -EACCES;
+	if (parent <= 0) {
+		WRITE_ONCE(*inode_label(inode), 0);
+		return -EOPNOTSUPP;
+	}
+	xattr = lsm_get_xattr_slot(xattrs, count);
+	if (!xattr)
+		return -EACCES;
+	xattr->name = "microvisor";
+	xattr->value = kasprintf(GFP_NOFS, "data:%d", parent);
+	if (!xattr->value)
+		return -ENOMEM;
+	xattr->value_len = strlen(xattr->value);
+	WRITE_ONCE(*inode_label(inode), parent);
+	return 0;
+}
 
 static u32 *profile(const struct cred *cred)
 {
@@ -38,7 +111,7 @@ static int exec_profile(struct linux_binprm *bprm, const struct file *file)
 		!(inode->i_mode & (S_IWGRP | S_IWOTH)) &&
 		inode->i_sb->s_user_ns == &init_user_ns &&
 		file_mnt_idmap(file) == &nop_mnt_idmap && mnt_may_suid(file->f_path.mnt);
-	int next = microvisor_exec(old, __kgid_val(inode->i_gid), trusted,
+	int next = microvisor_exec(old, READ_ONCE(*inode_label(inode)), trusted,
 				   !bprm->unsafe && current_user_ns() == &init_user_ns);
 
 	if (next < 0)
@@ -55,18 +128,11 @@ static int exec_profile(struct linux_binprm *bprm, const struct file *file)
 static int check_inode(struct inode *inode)
 {
 	return microvisor_access(*profile(current_cred()),
-				 __kgid_val(READ_ONCE(inode->i_gid)), 0);
+				 READ_ONCE(*inode_label(inode)), 0);
 }
 
 static int check_permission(struct inode *inode, int mask)
 {
-	if ((mask & MAY_WRITE) && S_ISDIR(inode->i_mode)) {
-		u32 group = __kgid_val(READ_ONCE(inode->i_gid));
-		int ret = microvisor_insert(group, group, inode->i_mode & S_ISGID);
-
-		if (ret)
-			return ret;
-	}
 	return check_inode(inode);
 }
 
@@ -104,13 +170,15 @@ static int check_getxattr(struct dentry *entry, const char *name)
 static int check_removexattr(struct mnt_idmap *idmap, struct dentry *entry,
 			     const char *name)
 {
+	if (!strcmp(name, MV_XATTR))
+		return -EPERM;
 	return check_dentry(entry);
 }
 
 static int check_setxattr(struct mnt_idmap *idmap, struct dentry *entry,
 			  const char *name, const void *value, size_t size, int flags)
 {
-	return check_dentry(entry);
+	return check_removexattr(idmap, entry, name);
 }
 
 static int check_setacl(struct mnt_idmap *idmap, struct dentry *entry,
@@ -125,8 +193,8 @@ static int check_link(struct dentry *src, struct inode *dir, struct dentry *dst)
 
 	if (ret)
 		return ret;
-	return microvisor_insert(__kgid_val(dir->i_gid),
-				 __kgid_val(d_backing_inode(src)->i_gid), dir->i_mode & S_ISGID);
+	return microvisor_insert(READ_ONCE(*inode_label(dir)),
+				 READ_ONCE(*inode_label(d_backing_inode(src))));
 }
 
 static int check_rename(struct inode *old_dir, struct dentry *src,
@@ -146,7 +214,7 @@ static int check_file(struct file *file)
 		*profile(file->f_cred) : 0;
 
 	return microvisor_access(*profile(current_cred()),
-				 __kgid_val(READ_ONCE(file_inode(file)->i_gid)), opener);
+				 READ_ONCE(*inode_label(file_inode(file))), opener);
 }
 
 static int check_io(struct file *file, int mask)
@@ -188,6 +256,9 @@ static int check_traceme(struct task_struct *parent)
 #endif
 
 static struct security_hook_list hooks[] __ro_after_init = {
+	LSM_HOOK_INIT(inode_alloc_security, alloc_label),
+	LSM_HOOK_INIT(d_instantiate, load_label),
+	LSM_HOOK_INIT(inode_init_security, inherit_label),
 	LSM_HOOK_INIT(cred_prepare, prepare_profile),
 	LSM_HOOK_INIT(cred_transfer, copy_profile),
 	LSM_HOOK_INIT(bprm_creds_from_file, exec_profile),
