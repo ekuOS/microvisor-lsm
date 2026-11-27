@@ -8,6 +8,9 @@ pushing your working branch. Monitor the pushed commit's CI run until it
 finishes. If it fails, inspect the logs, fix the issue, push again, and verify
 the new run.
 
+Use Clang and LLVM for kernel builds (`make LLVM=1`) and compile and link
+the VM tests with `clang++ -fuse-ld=lld`.
+
 Write C++ tests in C++23. Use four-space indentation, trailing return types
 and `noexcept` for non-throwing helpers. Keep test helpers in an anonymous
 namespace and use `test::check` from `tests/check.hpp` with descriptive
