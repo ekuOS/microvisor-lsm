@@ -25,6 +25,7 @@ static void run_child(int gid, const char *exe)
 		CHECK(setgid(gid) == 0 && setuid(1000) == 0);
 		if (exe) {
 			execl(exe, exe, NULL);
+			perror(exe);
 			_exit(1);
 		}
 		CHECK(open("/ordinary", O_RDONLY) >= 0);
@@ -33,7 +34,10 @@ static void run_child(int gid, const char *exe)
 		_exit(0);
 	}
 	CHECK(waitpid(pid, &status, 0) == pid);
-	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+		fprintf(stderr, "%s (gid %d): wait status %#x\n", exe ? exe : "plain", gid, status);
+		exit(1);
+	}
 }
 
 int main(int argc, char **argv)
@@ -57,6 +61,7 @@ int main(int argc, char **argv)
 		CHECK(ptrace(PTRACE_TRACEME, 0, NULL, NULL) == -1 && errno == EACCES);
 		CHECK(dup2(data, 20) == 20 && dup2(ordinary, 21) == 21);
 		execl("/helper", "/helper", NULL);
+		perror("/helper");
 		return 1;
 	}
 	if (!strcmp(argv[0], "/helper")) {

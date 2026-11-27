@@ -210,8 +210,15 @@ static int check_rename(struct inode *old_dir, struct dentry *src,
 
 static int check_file(struct file *file)
 {
-	u32 opener = IS_ENABLED(CONFIG_MICROVISOR_FD) ?
-		*profile(file->f_cred) : 0;
+	u32 opener = 0;
+
+	/* ELF loading can continue after exec_profile's new creds take effect.
+	 * As in apparmor_file_open(), __FMODE_EXEC identifies the kernel's
+	 * executable file, not a descriptor passed to the new program.
+	 */
+	if (IS_ENABLED(CONFIG_MICROVISOR_FD) &&
+	    !(current->in_execve && (file->f_flags & __FMODE_EXEC)))
+		opener = *profile(file->f_cred);
 
 	return microvisor_access(*profile(current_cred()),
 				 READ_ONCE(*inode_label(file_inode(file))), opener);
