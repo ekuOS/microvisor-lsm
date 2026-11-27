@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// PID 1 and the marked and unmarked native executables on the CI ext4 disk.
+#include "check.hpp"
+
+#include <array>
+#include <cerrno>
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
+
+#include <fcntl.h>
+#include <sys/ptrace.h>
+#include <sys/reboot.h>
+#include <sys/wait.h>
+#include <sys/xattr.h>
+#include <unistd.h>
+
+namespace {
+
+using test::check;
+using namespace std::string_view_literals;
+
+constexpr uid_t desktop_uid = 1000;
+constexpr gid_t desktop_gid = 1000;
+constexpr int inherited_data_fd = 20;
+constexpr int inherited_ordinary_fd = 21;
+constexpr char label_name[] = "security.microvisor";
+
+auto run_child(gid_t gid, const char* executable) noexcept -> void {
+    const pid_t child = fork();
+    check(child >= 0, "fork failed");
+    if (child == 0) {
+        check(setgid(gid) == 0, "could not set the child GID");
+        check(setuid(desktop_uid) == 0, "could not set the child UID");
+        if (executable != nullptr) {
+            execl(executable, executable, static_cast<const char*>(nullptr));
+            check(false, executable);
+        }
+        check(open("/ordinary", O_RDONLY) >= 0, "unprofiled process could not open an ordinary file");
+        check(open("/data", O_RDONLY) == -1 && errno == EACCES, "unprofiled process must not open protected data");
+        check(open("/malformed", O_RDONLY) == -1 && errno == EACCES, "a malformed label must deny access");
+        _exit(EXIT_SUCCESS);
+    }
+
+    int status{};
+    check(waitpid(child, &status, 0) == child, "waitpid failed");
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != EXIT_SUCCESS) {
+        std::fprintf(stderr, "%s (gid %u): wait status %#x\n", executable != nullptr ? executable : "unprofiled",
+                     static_cast<unsigned>(gid), static_cast<unsigned>(status));
+        std::exit(EXIT_FAILURE);
+    }
+}
+
+auto check_browser_profile() noexcept -> void {
+    check(getegid() == desktop_gid && getgid() == desktop_gid, "entering the profile changed the browser's GID");
+    const int data = open("/data", O_RDONLY);
+    check(data >= 0, "browser could not open its protected data");
+    const int ordinary = open("/ordinary", O_RDONLY);
+    check(ordinary >= 0, "browser could not open an ordinary file");
+    char byte{};
+    check(read(data, &byte, sizeof(byte)) == 0, "browser could not read its empty data file");
+
+    const int created = open("/profile/cookies", O_CREAT | O_RDWR, 0600);
+    check(created >= 0, "browser could not create a file in its profile");
+    std::array<char, 16> label{};
+    constexpr auto expected_label = "data:1"sv;
+    const auto length = fgetxattr(created, label_name, label.data(), label.size());
+    check(length == static_cast<ssize_t>(expected_label.size()), "new file did not inherit a label of the expected size");
+    check(std::string_view{label.data(), static_cast<std::size_t>(length)} == expected_label,
+          "new file did not inherit the parent's profile ID");
+    check(link("/profile/cookies", "/scratch/alias") == 0, "browser could not create a hard link to its data");
+    constexpr auto cookie = "cookie"sv;
+    check(write(created, cookie.data(), cookie.size()) == static_cast<ssize_t>(cookie.size()),
+          "browser could not write to the inherited label");
+    check(rename("/scratch/incoming", "/profile/import") == -1 && errno == EACCES,
+          "renaming an unlabeled file into a protected directory must fail");
+    check(ptrace(PTRACE_TRACEME, 0, nullptr, nullptr) == -1 && errno == EACCES,
+          "browser must not grant tracing to its unprofiled parent");
+
+    check(dup2(data, inherited_data_fd) == inherited_data_fd, "could not duplicate the protected descriptor");
+    check(dup2(ordinary, inherited_ordinary_fd) == inherited_ordinary_fd, "could not duplicate the ordinary descriptor");
+    execl("/helper", "/helper", static_cast<const char*>(nullptr));
+    check(false, "browser could not execute the unprofiled helper");
+}
+
+auto check_unprofiled_helper() noexcept -> void {
+    char byte{};
+    check(read(inherited_data_fd, &byte, sizeof(byte)) == -1 && errno == EACCES,
+          "helper must not read the inherited protected descriptor");
+    check(read(inherited_ordinary_fd, &byte, sizeof(byte)) == -1 && errno == EACCES,
+          "helper must not use an ordinary descriptor opened by the browser");
+    check(open("/profile/cookies", O_RDONLY) == -1 && errno == EACCES,
+          "helper must lose access to the profile after exec");
+    check(open("/scratch/alias", O_RDONLY) == -1 && errno == EACCES,
+          "helper must not bypass the inherited label through a hard link");
+}
+
+auto check_other_profile() noexcept -> void {
+    check(open("/other-data", O_RDONLY) >= 0, "second profile could not open its own data");
+    check(open("/data", O_RDONLY) == -1 && errno == EACCES, "second profile must not open the first profile's data");
+}
+
+}  // namespace
+
+auto main(int, char** argv) -> int {
+    const std::string_view executable{argv[0]};
+    if (executable == "/app") {
+        check_browser_profile();
+    } else if (executable == "/helper") {
+        check_unprofiled_helper();
+    } else if (executable == "/other") {
+        check_other_profile();
+    } else {
+        check(getpid() == 1, "the test runner must run as PID 1");
+        constexpr auto other_label = "exec:2"sv;
+        check(setxattr("/app", label_name, other_label.data(), other_label.size(), 0) == -1 && errno == EPERM,
+              "root must not replace an active executable label");
+        check(removexattr("/app", label_name) == -1 && errno == EPERM,
+              "root must not remove an active executable label");
+        run_child(desktop_gid, nullptr);
+        run_child(61000, nullptr);  // The legacy profile GID must not grant access.
+        run_child(desktop_gid, "/other");
+        run_child(desktop_gid, "/app");
+        std::puts("microvisor: runtime checks passed");
+        std::fflush(stdout);
+        reboot(RB_POWER_OFF);
+        check(false, "VM power-off returned");
+    }
+    return EXIT_SUCCESS;
+}

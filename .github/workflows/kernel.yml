@@ -24,8 +24,8 @@ jobs:
       - name: Install kernel build dependencies
         run: |
           dnf -y install bc binutils bindgen-cli bison clang cpio curl \
-            diffutils elfutils-libelf-devel findutils flex gcc git-core lld llvm \
-            e2fsprogs glibc-static gzip make openssl-devel patch perl-interpreter python3 \
+            diffutils elfutils-libelf-devel findutils flex gcc gcc-c++ git-core lld llvm \
+            e2fsprogs glibc-static gzip libstdc++-static make openssl-devel patch perl-interpreter python3 \
             qemu-system-x86-core rust rust-src tar xz
 
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -73,7 +73,7 @@ jobs:
       - name: Exercise data, ptrace and descriptor restrictions in a VM
         working-directory: linux-${{ env.KERNEL_VERSION }}
         run: |
-          gcc -static -O2 -Wall -Werror ../tests/microvisor-init.c -o test-init
+          g++ -std=c++23 -static -O2 -Wall -Wextra -Werror ../tests/microvisor-init.cpp -o test-init
           mkdir -p tree/{dev,profile,scratch}
           for exe in init app other helper; do install -m 0755 test-init "tree/$exe"; done
           touch tree/{data,other-data,ordinary,malformed,scratch/incoming}
