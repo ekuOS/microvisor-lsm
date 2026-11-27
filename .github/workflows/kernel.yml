@@ -25,7 +25,7 @@ jobs:
         run: |
           dnf -y install bc binutils bindgen-cli bison clang cpio curl \
             diffutils elfutils-libelf-devel findutils flex gcc git-core lld llvm \
-            glibc-static gzip make openssl-devel patch perl-interpreter python3 \
+            e2fsprogs glibc-static gzip make openssl-devel patch perl-interpreter python3 \
             qemu-system-x86-core rust rust-src tar xz
 
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -50,7 +50,7 @@ jobs:
           make LLVM=1 defconfig
           scripts/config -e SECURITY -e SECURITYFS -e PRINTK -e RUST \
             -e SECURITY_RUST_EXAMPLE -e SECURITY_MICROVISOR -d SECURITY_SELINUX \
-            -e BLK_DEV_INITRD -e RD_GZIP
+            -e EXT4_FS -e VIRTIO_PCI -e VIRTIO_BLK
           make LLVM=1 olddefconfig
           lsms=$(scripts/config -s LSM)
           scripts/config --set-str LSM "${lsms:+$lsms,}microvisor,rust-example"
@@ -74,22 +74,26 @@ jobs:
         working-directory: linux-${{ env.KERNEL_VERSION }}
         run: |
           gcc -static -O2 -Wall -Werror ../tests/microvisor-init.c -o test-init
-          cat > initramfs.list <<'EOF'
-          dir /dev 0755 0 0
-          nod /dev/console 0600 0 0 c 5 1
-          file /init test-init 0755 0 0
-          file /app test-init 0755 0 61000
-          file /other test-init 0755 0 61001
-          file /helper test-init 0755 0 0
-          file /data /dev/null 0444 0 60000
-          file /other-data /dev/null 0444 0 60001
-          file /ordinary /dev/null 0444 0 0
-          dir /profile 2700 1000 60000
-          dir /scratch 0700 1000 1000
-          file /scratch/incoming /dev/null 0600 1000 1000
+          mkdir -p tree/{dev,profile,scratch}
+          for exe in init app other helper; do install -m 0755 test-init "tree/$exe"; done
+          touch tree/{data,other-data,ordinary,malformed,scratch/incoming}
+          chmod 0700 tree/{profile,scratch}
+          truncate -s 64M test.ext4
+          mke2fs -q -F -t ext4 -d tree test.ext4
+          debugfs -w -f - test.ext4 <<'EOF'
+          cd /dev
+          mknod console c 5 1
+          set_inode_field /dev/console mode 020600
+          set_inode_field /profile uid 1000
+          set_inode_field /scratch uid 1000
+          ea_set /app security.microvisor exec:1
+          ea_set /other security.microvisor exec:2
+          ea_set /data security.microvisor data:1
+          ea_set /other-data security.microvisor data:2
+          ea_set /profile security.microvisor data:1
+          ea_set /malformed security.microvisor data:0
           EOF
-          usr/gen_init_cpio initramfs.list | gzip -1 > test.cpio.gz
           timeout 120 qemu-system-x86_64 -accel tcg -cpu max -m 512M -no-reboot \
-            -nographic -kernel arch/x86/boot/bzImage -initrd test.cpio.gz \
-            -append 'console=ttyS0 panic=-1 lsm=capability,microvisor' | tee vm.log
+            -nographic -kernel arch/x86/boot/bzImage -drive file=test.ext4,if=virtio,format=raw \
+            -append 'root=/dev/vda rw init=/init console=ttyS0 panic=-1 lsm=capability,microvisor' | tee vm.log
           grep -F 'microvisor: runtime checks passed' vm.log
