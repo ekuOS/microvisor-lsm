@@ -42,20 +42,21 @@ With securityfs mounted, `/sys/kernel/security/lsm` should list `microvisor`.
 
 ## Give a browser its own data directory
 
-Reserve host GIDs **60000–60999** for data and **61000–61999** for native
-executables. Check for existing uses, including container subordinate GID
-ranges, before enabling the LSM. The two ranges pair by offset: a browser
-binary marked `61000` can access data marked `60000`. Unix group membership
-does not grant profile access, and the browser does not need a setgid binary.
+Choose a profile ID from `1` through `2147483647`. The `security.microvisor`
+extended attribute takes a plain ASCII value: `exec:1` marks a native browser
+executable and `data:1` marks its data. Use decimal IDs without leading zeros
+or a trailing newline. Unix ownership, group membership, and setgid bits do
+not select the profile. Normal Unix access checks still apply.
 
-For example, provision a **fresh** Chromium profile on a local filesystem
+For example, provision a **fresh** Chromium profile on ext4, XFS, or Btrfs
 while Microvisor is inactive. Substitute the actual package binary (not a
 shell launcher) and the desktop account:
 
 ```sh
 sudo install -d -m 0755 /var/lib/microvisor
-sudo install -d -o alice -g 60000 -m 2700 /var/lib/microvisor/chromium
-sudo chgrp 61000 /usr/lib64/chromium-browser/chromium-browser
+sudo install -d -o alice -m 0700 /var/lib/microvisor/chromium
+sudo setfattr -n security.microvisor -v data:1 /var/lib/microvisor/chromium
+sudo setfattr -n security.microvisor -v exec:1 /usr/lib64/chromium-browser/chromium-browser
 ```
 
 After booting with Microvisor active, stop any existing Chromium instance.
@@ -63,8 +64,8 @@ As `alice`, launch the marked browser with
 `--user-data-dir=/var/lib/microvisor/chromium`. The browser should be able to
 save and reopen its profile; `ls /var/lib/microvisor/chromium` from an
 ordinary terminal as `alice` should fail with `Permission denied`.
-Mark separate cache directories with the same data GID if they also need
-protection. Different browsers can use different pairs. Profiles sharing
+Mark separate cache directories with the same data label if they also need
+protection. Different browsers can use different IDs. Profiles sharing
 one executable label can access each other's data, subject to normal DAC.
 
 - The browser keeps its profile across fork and Unix credential changes.
@@ -73,12 +74,21 @@ one executable label can access each other's data, subject to normal DAC.
   Entering a new profile requires a trusted executable mount and a safe
   exec from the initial user namespace; for example, an unprofiled process
   with `no_new_privs` cannot enter. Entering enables secure exec.
-- Set the data GID on **every existing inode** and set the setgid bit on
-  **every data directory** during offline migration. New children inherit the
-  GID. If a browser or installer clears a directory's setgid bit, writes into
-  it fail closed. A file moved or linked into a protected directory must
-  already have the matching label. Keep executable labels intact on package
-  upgrades and provision profiles before any process opens or maps the data.
+- Label **every existing inode**, not just the directory, during migration.
+  New files and subdirectories inherit `data:<id>` as a persistent xattr
+  during creation. A file moved or linked into a protected directory must
+  already have the matching label. As in SELinux's `d_instantiate` and
+  `inode_init_security` hooks, Microvisor loads labels into inode security
+  blobs and supplies xattrs to the filesystem at creation time. Malformed
+  or unreadable labels deny access. Labeling is supported on the three local
+  filesystems above; use them directly, without stacked mounts over the data.
+- Existing GID-only deployments **must be relabeled before booting this
+  version**: old GIDs have no policy meaning. With the browser stopped and
+  Microvisor inactive, label the actual executable and each existing profile
+  inode (including symlinks themselves). Confirm labels with
+  `getfattr -n security.microvisor PATH`. Preserve them across backups and
+  package upgrades. Active Microvisor rejects manual label changes, even by
+  root; boot without it to provision, change, or remove labels.
 - `CONFIG_MICROVISOR_PTRACE` and `CONFIG_MICROVISOR_FD` are on by default.
   They restrict cross-profile tracing and receiving or using files opened by
   the browser (including reads, writes, ioctls and file mappings). These are
