@@ -1,0 +1,65 @@
+name: Linux kernel build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Linux 7.3.6 / x86_64
+    runs-on: ubuntu-24.04
+    container: fedora:44
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      KERNEL_VERSION: "7.3.6"
+
+    steps:
+      - name: Install kernel build dependencies
+        run: |
+          dnf -y install bc binutils bindgen-cli bison clang cpio curl \
+            diffutils elfutils-libelf-devel findutils flex gcc git-core lld llvm \
+            make openssl-devel patch perl-interpreter python3 rust rust-src tar xz
+
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Apply overlay
+        run: |
+          curl --fail --show-error --silent --location --retry 3 \
+            "https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-${KERNEL_VERSION}.tar.xz" \
+            -o linux.tar.xz
+          tar -xJf linux.tar.xz
+          kernel="linux-${KERNEL_VERSION}"
+          patch --batch --forward -d "$kernel" -p1 < "linux-${KERNEL_VERSION}.patch"
+          cp rust/kernel/lsm.rs "$kernel/rust/kernel/"
+          cp -r security/rust-example "$kernel/security/"
+
+      - name: Enable the example LSM
+        working-directory: linux-${{ env.KERNEL_VERSION }}
+        run: |
+          make LLVM=1 rustavailable
+          make LLVM=1 defconfig
+          scripts/config -e SECURITY -e SECURITYFS -e PRINTK -e RUST -e SECURITY_RUST_EXAMPLE
+          make LLVM=1 olddefconfig
+          lsms=$(scripts/config -s LSM)
+          scripts/config --set-str LSM "${lsms:+$lsms,}rust-example"
+          make LLVM=1 olddefconfig
+          grep -Fx CONFIG_RUST=y .config
+          grep -Fx CONFIG_SECURITY_RUST_EXAMPLE=y .config
+          grep -E '^CONFIG_LSM="(.*,)?rust-example"$' .config
+
+      - name: Build and verify the linked kernel
+        working-directory: linux-${{ env.KERNEL_VERSION }}
+        run: |
+          make LLVM=1 -j"$(nproc)" vmlinux
+          llvm-nm --defined-only vmlinux > vmlinux.symbols
+          grep -E '[[:space:]]__lsm_rust_example$' vmlinux.symbols
+          grep -E '[[:space:]]rust_example_syslog$' vmlinux.symbols
