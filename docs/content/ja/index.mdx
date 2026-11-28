@@ -1,0 +1,42 @@
+---
+title: Microvisor
+description: Linux でブラウザーのプロファイルをほかのプログラムから保護します。
+---
+
+Microvisor は、Cookie や閲覧履歴など、保護されたブラウザーファイルへの直接アクセスを制限します。同じユーザーで動くほかのプログラムからも保護されます。拡張機能など、ブラウザー内で動くコードは引き続きアクセスできます。
+
+## ルール生成ツールをインストール
+
+[x86-64 Linux 用の `microvisor-rules`](/downloads/microvisor-rules-linux-x86_64.tar.gz) と [SHA-256 チェックサム](/downloads/SHA256SUMS) を同じディレクトリにダウンロードします。
+
+```sh
+sha256sum -c SHA256SUMS &&
+  tar -xzf microvisor-rules-linux-x86_64.tar.gz &&
+  sudo install -Dm755 microvisor-rules /usr/local/bin/microvisor-rules
+```
+
+このツールはファイルにラベルを設定するシェルスクリプトを生成します。保護には Microvisor を有効にした Linux カーネルと、ローカルの ext4、XFS、または Btrfs 上のプロファイルが必要です。`find` と `setfattr`（通常は `findutils` と `attr` パッケージ）もインストールしてください。
+
+## Chromium のプロファイルを保護する
+
+1. Chromium を終了し、Microvisor を無効にして起動します。普段使うユーザーが所有する新しいプロファイルディレクトリを作成します。
+2. 次の例を `/etc/microvisor.yml` に保存します。パスは実際のプロファイルディレクトリと、信頼できる root 所有の Chromium バイナリに置き換えます。起動用のスクリプトは指定しません。
+
+   ```yaml
+   schema_version: 1
+   profiles:
+     - id: 1
+       executable: /usr/lib64/chromium-browser/chromium-browser
+       data_directories:
+         - /var/lib/microvisor/chromium
+   ```
+
+3. スクリプトを生成し、内容を確認してから `sudo sh microvisor-labels.sh` で適用します。
+
+   ```sh
+   microvisor-rules > microvisor-labels.sh
+   ```
+
+4. Microvisor を有効にして再起動し、普段使うユーザーで Chromium を `--user-data-dir=/var/lib/microvisor/chromium` 付きで起動します。Chromium はプロファイルを開けますが、通常の端末から同じディレクトリを一覧表示すると `Permission denied` になります。
+
+ラベルを変更または削除する前に、ブラウザーを終了し、Microvisor を無効にして起動してください。ブラウザーの更新で実行ファイルが置き換わることがあるので、更新後はラベルを確認してください。

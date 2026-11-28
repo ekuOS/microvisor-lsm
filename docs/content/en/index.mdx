@@ -1,0 +1,42 @@
+---
+title: Microvisor
+description: Protect your browser profile from other programs on Linux.
+---
+
+Microvisor blocks other programs from directly opening protected browser files, such as cookies and history, even if those programs run under your account. Code running inside the browser, including extensions, still has access.
+
+## Install the rules tool
+
+Download [`microvisor-rules` for x86-64 Linux](/downloads/microvisor-rules-linux-x86_64.tar.gz) and its [SHA-256 checksum](/downloads/SHA256SUMS) into the same directory.
+
+```sh
+sha256sum -c SHA256SUMS &&
+  tar -xzf microvisor-rules-linux-x86_64.tar.gz &&
+  sudo install -Dm755 microvisor-rules /usr/local/bin/microvisor-rules
+```
+
+The tool generates a shell script that labels your files. Protection requires a Linux kernel with Microvisor enabled and a profile on local ext4, XFS, or Btrfs. Install `find` and `setfattr` (usually from the `findutils` and `attr` packages).
+
+## Protect a Chromium profile
+
+1. Close Chromium and boot with Microvisor inactive. Create a fresh profile directory owned by your desktop account.
+2. Save this example as `/etc/microvisor.yml`. Replace the paths with your profile directory and the trusted, root-owned Chromium binary, rather than a launcher script.
+
+   ```yaml
+   schema_version: 1
+   profiles:
+     - id: 1
+       executable: /usr/lib64/chromium-browser/chromium-browser
+       data_directories:
+         - /var/lib/microvisor/chromium
+   ```
+
+3. Generate the script. Review it before applying it with `sudo sh microvisor-labels.sh`.
+
+   ```sh
+   microvisor-rules > microvisor-labels.sh
+   ```
+
+4. Reboot with Microvisor active. Launch Chromium with `--user-data-dir=/var/lib/microvisor/chromium` as your desktop user. Chromium should open the profile; listing the same directory from a normal terminal should return `Permission denied`.
+
+Stop the browser and boot with Microvisor inactive before changing or removing labels. Check the browser executable's label after package updates, which may replace the executable.
