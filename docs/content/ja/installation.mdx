@@ -1,6 +1,6 @@
 ---
 title: パッケージリポジトリからインストール
-description: x86-64 Linux に APT、DNF、または pacman で microvisor-rules をインストールします。
+description: x86-64 Linux に APT、DNF、pacman、または Portage で microvisor-rules をインストールします。
 ---
 
 x86-64 Linux に `microvisor-rules` をインストールできます。インストール後に保護を有効にするには、[プロファイルの設定手順](/ja)を参照してください。
@@ -72,3 +72,54 @@ sudo pacman -Syu ekuos-microvisor/microvisor-rules
 ```
 
 [pacman リポジトリのデータベース](/pacman/x86_64/ekuos-microvisor.db)
+
+## Gentoo (Portage)
+
+`eselect profile show` で amd64 23.0 プロファイルを確認し、[標準 multilib/systemd](/gentoo/amd64/23.0/multilib/systemd/Packages) と [LLVM/systemd](/gentoo/amd64/23.0/llvm/systemd/Packages) のどちらかを選びます。以下は標準プロファイルの例です。LLVM の場合は両方の URL の `multilib` を `llvm` に置き換えます。
+
+確認済みの `signing-key.asc` がある新しいディレクトリで、オーバーレイを取得し、検証します。
+
+```sh
+repo=https://ekuos.github.io/microvisor-lsm/gentoo/amd64/23.0/multilib/systemd
+curl -fLO "$repo/overlay.tar.gz"
+curl -fLO "$repo/SHA256SUMS"
+curl -fLO "$repo/SHA256SUMS.asc"
+gpg --dearmor --output "$PWD/microvisor-key.gpg" signing-key.asc
+gpgv --keyring "$PWD/microvisor-key.gpg" SHA256SUMS.asc SHA256SUMS &&
+  grep '  overlay\.tar\.gz$' SHA256SUMS | sha256sum --check -
+```
+
+検証に成功したらオーバーレイと公開鍵を登録します。更新時は古いオーバーレイに上書きせず、新しいものに置き換えてください。`$fingerprint` には確認済みのフィンガープリントを空白なしで設定します。
+
+```sh
+sudo install -d /var/db/repos/ekuos-microvisor
+sudo tar -xzf overlay.tar.gz -C /var/db/repos/ekuos-microvisor
+sudo getuto
+sudo gpg --homedir /etc/portage/gnupg --import signing-key.asc
+printf '%s:6:\n' "$fingerprint" |
+  sudo gpg --homedir /etc/portage/gnupg --import-ownertrust
+sudo gpg --homedir /etc/portage/gnupg --batch --check-trustdb
+```
+
+次を `/etc/portage/repos.conf/ekuos-microvisor.conf` に保存します。
+
+```ini
+[ekuos-microvisor]
+location = /var/db/repos/ekuos-microvisor
+auto-sync = no
+```
+
+次の項目を `/etc/portage/binrepos.conf` に追加します。ディレクトリの場合はその中に設定ファイルを作成します。
+
+```ini
+[ekuos-microvisor]
+priority = 9999
+sync-uri = https://ekuos.github.io/microvisor-lsm/gentoo/amd64/23.0/multilib/systemd/
+verify-signature = true
+```
+
+`/etc/portage/package.accept_keywords`（ディレクトリの場合はその中のファイル）に `app-admin/microvisor-rules::ekuos-microvisor ~amd64` を追加し、署名付きバイナリをインストールします。
+
+```sh
+sudo emerge --ask --getbinpkgonly app-admin/microvisor-rules::ekuos-microvisor
+```

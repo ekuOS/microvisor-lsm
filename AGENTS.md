@@ -123,7 +123,8 @@ role fields from the SELinux tool.
 
 The [Pages workflow](.github/workflows/pages.yml) builds the Astro/Fumapress
 MDX site, the static x86-64 Linux tarball under `downloads/`, and signed
-repositories under `apt/`, `dnf/`, and `pacman/x86_64/`. Set the repository's
+repositories under `apt/`, `dnf/`, `pacman/x86_64/`, and
+`gentoo/amd64/23.0/{llvm,multilib}/systemd/`. Set the repository's
 **Settings → Pages → Source** to **GitHub Actions**. Pushes to `main` publish the
 site, as does a manual run on `main` with `publish` enabled. Pull requests
 and non-publishing manual runs test signing with a temporary key.
@@ -146,9 +147,14 @@ rustup target add x86_64-unknown-linux-musl
 cargo test --locked --release --manifest-path userspace/Cargo.toml --target x86_64-unknown-linux-musl
 bash packaging/package-userspace.sh docs/dist/downloads
 bash packaging/native-repositories.sh build docs/dist
-bash packaging/native-repositories.sh sign docs/dist
+bash packaging/sign-repositories.sh
 pnpm --dir docs verify
 ```
+
+Before signing locally, run the workflow's **Build Gentoo GPKGs** commands
+to create both profile containers and their packages. Each Gentoo signing job
+uses a fresh container, rebuilds the Portage index, and verifies installation
+from the signed binhost with Portage.
 
 ## Migrate or maintain a profile
 

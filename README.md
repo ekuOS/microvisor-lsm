@@ -6,7 +6,7 @@ when they run as your own user. It is a Linux Security Module, so it does not
 require SELinux or a background service.
 
 [User guide and `microvisor-rules` download](https://ekuos.github.io/microvisor-lsm/) ·
-[APT, DNF, and pacman repositories](https://ekuos.github.io/microvisor-lsm/en/installation)
+[APT, DNF, pacman, and Gentoo repositories](https://ekuos.github.io/microvisor-lsm/en/installation)
 
 ## What it protects
 

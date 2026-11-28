@@ -90,35 +90,11 @@ EOF
 }
 
 sign() {
-    local fingerprint passphrase signature index
-    local -a fingerprints rpm arch
-    passphrase=${BINHOST_GPG_PASSPHRASE:-}
-    if [[ -z ${BINHOST_GPG_PRIVATE_KEY:-} || $passphrase == *$'\n'* || $passphrase == *$'\r'* ]]; then
-        printf 'Set BINHOST_GPG_PRIVATE_KEY and, if needed, a single-line BINHOST_GPG_PASSPHRASE\n' >&2
-        return 1
-    fi
-
-    export GNUPGHOME="$work/gnupg"
-    install -d -m 0700 "$GNUPGHOME"
-    (
-        umask 077
-        printf '%s\n' 'batch' 'pinentry-mode loopback' > "$GNUPGHOME/gpg.conf"
-        if [[ -n $passphrase ]]; then
-            printf '%s\n' "$passphrase" > "$GNUPGHOME/passphrase"
-            printf 'passphrase-file %s\n' "$GNUPGHOME/passphrase" >> "$GNUPGHOME/gpg.conf"
-        fi
-    )
-    export -n BINHOST_GPG_PRIVATE_KEY BINHOST_GPG_PASSPHRASE
-    printf '%s\n' "$BINHOST_GPG_PRIVATE_KEY" | gpg --import
-    unset BINHOST_GPG_PRIVATE_KEY BINHOST_GPG_PASSPHRASE
-    fingerprints=$(gpg --with-colons --list-secret-keys |
-        awk -F: '$1 == "sec" { primary = 1 } $1 == "fpr" && primary { print $10; primary = 0 }')
-    mapfile -t fingerprints <<< "$fingerprints"
-    if [[ ${#fingerprints[@]} != 1 || -z ${fingerprints[0]} ]]; then
-        printf 'Expected exactly one secret signing key\n' >&2
-        return 1
-    fi
-    fingerprint=${fingerprints[0]}
+    local signing_fingerprint fingerprint signature index
+    local -a rpm arch
+    source "$packaging/signing.sh"
+    init_signing_key "$work/gnupg"
+    fingerprint=$signing_fingerprint
     gpg --output "$site/signing-key.gpg" --export "$fingerprint"
     gpg --armor --output "$site/signing-key.asc" --export "$fingerprint"
 

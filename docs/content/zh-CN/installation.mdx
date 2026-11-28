@@ -1,6 +1,6 @@
 ---
 title: 从软件包仓库安装
-description: 在 x86-64 Linux 上通过 APT、DNF 或 pacman 安装 microvisor-rules。
+description: 在 x86-64 Linux 上通过 APT、DNF、pacman 或 Portage 安装 microvisor-rules。
 ---
 
 这些仓库提供适用于 x86-64 Linux 的 `microvisor-rules`。安装后，请参阅[浏览器配置目录设置指南](/zh-CN)以启用保护。
@@ -72,3 +72,54 @@ sudo pacman -Syu ekuos-microvisor/microvisor-rules
 ```
 
 [pacman 仓库数据库](/pacman/x86_64/ekuos-microvisor.db)
+
+## Gentoo (Portage)
+
+运行 `eselect profile show` 查看 amd64 23.0 配置，选择对应的[标准 multilib/systemd](/gentoo/amd64/23.0/multilib/systemd/Packages) 或 [LLVM/systemd](/gentoo/amd64/23.0/llvm/systemd/Packages)。以下以标准配置为例；使用 LLVM 时，将两个 URL 中的 `multilib` 替换为 `llvm`。
+
+在包含已验证的 `signing-key.asc` 的新目录中下载并验证 overlay：
+
+```sh
+repo=https://ekuos.github.io/microvisor-lsm/gentoo/amd64/23.0/multilib/systemd
+curl -fLO "$repo/overlay.tar.gz"
+curl -fLO "$repo/SHA256SUMS"
+curl -fLO "$repo/SHA256SUMS.asc"
+gpg --dearmor --output "$PWD/microvisor-key.gpg" signing-key.asc
+gpgv --keyring "$PWD/microvisor-key.gpg" SHA256SUMS.asc SHA256SUMS &&
+  grep '  overlay\.tar\.gz$' SHA256SUMS | sha256sum --check -
+```
+
+验证成功后，安装 overlay，并在 Portage 中信任已验证的密钥。更新时，替换旧的 overlay，不要覆盖解压。将验证通过的指纹去掉空格后赋给 `$fingerprint`。
+
+```sh
+sudo install -d /var/db/repos/ekuos-microvisor
+sudo tar -xzf overlay.tar.gz -C /var/db/repos/ekuos-microvisor
+sudo getuto
+sudo gpg --homedir /etc/portage/gnupg --import signing-key.asc
+printf '%s:6:\n' "$fingerprint" |
+  sudo gpg --homedir /etc/portage/gnupg --import-ownertrust
+sudo gpg --homedir /etc/portage/gnupg --batch --check-trustdb
+```
+
+将以下内容保存到 `/etc/portage/repos.conf/ekuos-microvisor.conf`：
+
+```ini
+[ekuos-microvisor]
+location = /var/db/repos/ekuos-microvisor
+auto-sync = no
+```
+
+将此条目添加到 `/etc/portage/binrepos.conf`；如果它是目录，请在其中添加配置文件：
+
+```ini
+[ekuos-microvisor]
+priority = 9999
+sync-uri = https://ekuos.github.io/microvisor-lsm/gentoo/amd64/23.0/multilib/systemd/
+verify-signature = true
+```
+
+将 `app-admin/microvisor-rules::ekuos-microvisor ~amd64` 添加到 `/etc/portage/package.accept_keywords`（如果它是目录则添加到其中的文件），然后安装已签名的二进制包：
+
+```sh
+sudo emerge --ask --getbinpkgonly app-admin/microvisor-rules::ekuos-microvisor
+```

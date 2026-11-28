@@ -1,6 +1,6 @@
 ---
 title: Install from a package repository
-description: Install microvisor-rules on x86-64 Linux using APT, DNF, or pacman.
+description: Install microvisor-rules on x86-64 Linux using APT, DNF, pacman, or Portage.
 ---
 
 These repositories install `microvisor-rules` on x86-64 Linux. To enable file protection after installation, follow the [profile setup guide](/en).
@@ -72,3 +72,54 @@ sudo pacman -Syu ekuos-microvisor/microvisor-rules
 ```
 
 [pacman repository database](/pacman/x86_64/ekuos-microvisor.db)
+
+## Gentoo (Portage)
+
+Run `eselect profile show` and choose [standard multilib/systemd](/gentoo/amd64/23.0/multilib/systemd/Packages) or [LLVM/systemd](/gentoo/amd64/23.0/llvm/systemd/Packages) to match your amd64 23.0 profile. The examples below use `multilib`; replace it with `llvm` in both URLs if needed.
+
+In a fresh directory with the verified `signing-key.asc`, download and verify the overlay:
+
+```sh
+repo=https://ekuos.github.io/microvisor-lsm/gentoo/amd64/23.0/multilib/systemd
+curl -fLO "$repo/overlay.tar.gz"
+curl -fLO "$repo/SHA256SUMS"
+curl -fLO "$repo/SHA256SUMS.asc"
+gpg --dearmor --output "$PWD/microvisor-key.gpg" signing-key.asc
+gpgv --keyring "$PWD/microvisor-key.gpg" SHA256SUMS.asc SHA256SUMS &&
+  grep '  overlay\.tar\.gz$' SHA256SUMS | sha256sum --check -
+```
+
+After verification succeeds, install the overlay and trust the verified key in Portage. When updating, replace the old overlay with the new one rather than extracting over it. Set `$fingerprint` to the verified fingerprint without spaces.
+
+```sh
+sudo install -d /var/db/repos/ekuos-microvisor
+sudo tar -xzf overlay.tar.gz -C /var/db/repos/ekuos-microvisor
+sudo getuto
+sudo gpg --homedir /etc/portage/gnupg --import signing-key.asc
+printf '%s:6:\n' "$fingerprint" |
+  sudo gpg --homedir /etc/portage/gnupg --import-ownertrust
+sudo gpg --homedir /etc/portage/gnupg --batch --check-trustdb
+```
+
+Save as `/etc/portage/repos.conf/ekuos-microvisor.conf`:
+
+```ini
+[ekuos-microvisor]
+location = /var/db/repos/ekuos-microvisor
+auto-sync = no
+```
+
+Add this entry to `/etc/portage/binrepos.conf`, or a configuration file inside it if it is a directory:
+
+```ini
+[ekuos-microvisor]
+priority = 9999
+sync-uri = https://ekuos.github.io/microvisor-lsm/gentoo/amd64/23.0/multilib/systemd/
+verify-signature = true
+```
+
+Add `app-admin/microvisor-rules::ekuos-microvisor ~amd64` to `/etc/portage/package.accept_keywords`, or a file inside it if it is a directory. Then install the signed binary:
+
+```sh
+sudo emerge --ask --getbinpkgonly app-admin/microvisor-rules::ekuos-microvisor
+```

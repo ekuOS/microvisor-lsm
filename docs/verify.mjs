@@ -10,6 +10,8 @@ const repositories = [
   "apt/Packages",
   "dnf/repodata/repomd.xml",
   "pacman/x86_64/ekuos-microvisor.db",
+  "gentoo/amd64/23.0/multilib/systemd/Packages",
+  "gentoo/amd64/23.0/llvm/systemd/Packages",
 ];
 
 assert.ok(read("index.html").includes(`url=${base}/en`), "Missing root redirect");
