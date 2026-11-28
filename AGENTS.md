@@ -108,13 +108,13 @@ cargo build --locked --release --manifest-path userspace/Cargo.toml
 userspace/target/release/microvisor-rules > microvisor-labels.sh
 ```
 
-The generated script requires `find` and `setfattr` (usually provided by the
-`attr` package). The program only emits a shell script; review it before
-running `sudo sh microvisor-labels.sh` while Microvisor is inactive and browsers
+With no arguments the tool prints a shell script. `sudo microvisor-rules apply`
+validates the configuration and runs that script. Both paths require `find` and
+`setfattr` to apply labels. Apply them while Microvisor is inactive and browsers
 are stopped. Use trusted paths on local filesystems without nested mounts; the
-recursive commands label symlinks themselves and do not follow them. The
-script stops at the first failing command without rolling back earlier
-changes. Removing a YAML entry does not remove existing labels.
+recursive commands label symlinks themselves and do not follow them. Applying
+stops at the first failure without rolling back earlier changes. Removing a
+YAML entry does not remove existing labels.
 
 This is the native LSM schema; it does not use the UUIDs or SELinux domain and
 role fields from the SELinux tool.
@@ -122,13 +122,20 @@ role fields from the SELinux tool.
 ## GitHub Pages
 
 The [Pages workflow](.github/workflows/pages.yml) builds the Astro/Fumapress
-MDX site and adds the static x86-64 Linux rules tool and its `SHA256SUMS`
-under `downloads/`. Set the repository's **Settings → Pages → Source** to
-**GitHub Actions**. Pushes to `main` publish the site, as does a manual run on
-`main` with `publish` enabled. Pull requests build and verify the site.
+MDX site, the static x86-64 Linux tarball under `downloads/`, and signed
+repositories under `apt/`, `dnf/`, and `pacman/x86_64/`. Set the repository's
+**Settings → Pages → Source** to **GitHub Actions**. Pushes to `main` publish the
+site, as does a manual run on `main` with `publish` enabled. Pull requests
+and non-publishing manual runs test signing with a temporary key.
 
-Run the same checks locally with Node.js 24, pnpm 10.33.0, and the Rust musl
-target installed:
+Before publishing, make `BINHOST_GPG_PRIVATE_KEY` (an armored OpenPGP signing
+key) and, for a protected key, `BINHOST_GPG_PASSPHRASE` available to this
+repository as Actions secrets. They can be shared with the kernel binhost
+through organization secrets. Keep the signing identity stable for upgrades.
+
+Run the same checks locally with Node.js 24, pnpm 10.33.0, the Rust musl target,
+and the native packaging tools listed in the workflow. Set the signing
+variables in the environment to use a disposable test key:
 
 ```sh
 export DOCS_SITE_URL=https://ekuos.github.io DOCS_BASE_PATH=/microvisor-lsm
@@ -138,6 +145,8 @@ pnpm --dir docs build
 rustup target add x86_64-unknown-linux-musl
 cargo test --locked --release --manifest-path userspace/Cargo.toml --target x86_64-unknown-linux-musl
 bash packaging/package-userspace.sh docs/dist/downloads
+bash packaging/native-repositories.sh build docs/dist
+bash packaging/native-repositories.sh sign docs/dist
 pnpm --dir docs verify
 ```
 

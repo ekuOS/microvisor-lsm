@@ -1,0 +1,74 @@
+---
+title: パッケージリポジトリからインストール
+description: x86-64 Linux に APT、DNF、または pacman で microvisor-rules をインストールします。
+---
+
+x86-64 Linux に `microvisor-rules` をインストールできます。インストール後に保護を有効にするには、[プロファイルの設定手順](/ja)を参照してください。
+
+## 署名鍵を確認する
+
+[公開鍵](/signing-key.asc)をダウンロードし、フィンガープリント全体を表示します。
+
+```sh
+curl -fLO https://ekuos.github.io/microvisor-lsm/signing-key.asc
+gpg --show-keys --fingerprint signing-key.asc
+```
+
+鍵を登録する前に、管理者から信頼できる別経路で入手したフィンガープリントと一致することを確認してください。pacman の手順では、確認済みのフィンガープリントを空白なしで `$fingerprint` に設定します。
+
+## Debian・Ubuntu (APT)
+
+```sh
+sudo install -Dm644 signing-key.asc /etc/apt/keyrings/ekuos-microvisor.asc
+echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/ekuos-microvisor.asc] https://ekuos.github.io/microvisor-lsm/apt/ /' |
+  sudo tee /etc/apt/sources.list.d/ekuos-microvisor.list
+sudo apt update
+sudo apt install microvisor-rules
+```
+
+[APT パッケージ索引](/apt/Packages)
+
+## Fedora (DNF)
+
+```sh
+sudo install -Dm644 signing-key.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-ekuos-microvisor
+```
+
+次の内容を `/etc/yum.repos.d/ekuos-microvisor.repo` に保存します。
+
+```ini
+[ekuos-microvisor]
+name=ekuOS Microvisor
+baseurl=https://ekuos.github.io/microvisor-lsm/dnf/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ekuos-microvisor
+```
+
+```sh
+sudo dnf install microvisor-rules
+```
+
+[DNF リポジトリのメタデータ](/dnf/repodata/repomd.xml)
+
+## Arch Linux (pacman)
+
+```sh
+sudo pacman-key --add signing-key.asc
+sudo pacman-key --lsign-key "$fingerprint"
+```
+
+次の内容を `/etc/pacman.conf` に追加します。
+
+```ini
+[ekuos-microvisor]
+SigLevel = Required
+Server = https://ekuos.github.io/microvisor-lsm/pacman/$arch
+```
+
+```sh
+sudo pacman -Syu ekuos-microvisor/microvisor-rules
+```
+
+[pacman リポジトリのデータベース](/pacman/x86_64/ekuos-microvisor.db)

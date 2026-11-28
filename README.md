@@ -5,7 +5,8 @@ storage, and other site data — from other programs on your Linux computer, eve
 when they run as your own user. It is a Linux Security Module, so it does not
 require SELinux or a background service.
 
-[User guide and `microvisor-rules` download](https://ekuos.github.io/microvisor-lsm/)
+[User guide and `microvisor-rules` download](https://ekuos.github.io/microvisor-lsm/) ·
+[APT, DNF, and pacman repositories](https://ekuos.github.io/microvisor-lsm/en/installation)
 
 ## What it protects
 
@@ -78,15 +79,14 @@ profiles:
       - /var/lib/microvisor/chromium
 ```
 
-Create the data directories first, then generate and review a labeling script:
+Create the data directories first. Use unique positive IDs. Apply the labels
+while Microvisor is inactive and the browsers are stopped:
 
 ```sh
-microvisor-rules > microvisor-labels.sh
-sudo sh microvisor-labels.sh
+sudo microvisor-rules apply
 ```
 
-Use unique positive IDs. Run the script while Microvisor is inactive and the
-browsers are stopped.
+To preview the commands, run `microvisor-rules` without arguments.
 
 ## Change or remove protection
 

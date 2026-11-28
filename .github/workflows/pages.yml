@@ -52,6 +52,30 @@ jobs:
           cargo test --locked --release --manifest-path userspace/Cargo.toml --target x86_64-unknown-linux-musl
           bash packaging/package-userspace.sh docs/dist/downloads
 
+      - name: Build APT, DNF and pacman packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apt-utils rpm createrepo-c libarchive-tools pacman-package-manager zstd
+          bash packaging/native-repositories.sh build docs/dist
+
+      - name: Sign and verify the package repositories
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+        env:
+          BINHOST_GPG_PRIVATE_KEY: ${{ secrets.BINHOST_GPG_PRIVATE_KEY }}
+          BINHOST_GPG_PASSPHRASE: ${{ secrets.BINHOST_GPG_PASSPHRASE }}
+        run: bash packaging/native-repositories.sh sign docs/dist
+
+      - name: Verify repository signing with a temporary test key
+        if: github.ref != 'refs/heads/main' || (github.event_name != 'push' && !inputs.publish)
+        run: |
+          key_home=$(mktemp -d)
+          trap 'gpgconf --homedir "$key_home" --kill all; rm -rf -- "$key_home"' EXIT
+          gpg --homedir "$key_home" --batch --pinentry-mode loopback --passphrase '' \
+            --quick-generate-key 'Microvisor CI <ci@example.invalid>' rsa2048 sign 1d
+          BINHOST_GPG_PRIVATE_KEY=$(gpg --homedir "$key_home" --batch --armor --export-secret-keys)
+          export BINHOST_GPG_PRIVATE_KEY
+          bash packaging/native-repositories.sh sign docs/dist
+
       - name: Verify the assembled site and download links
         run: pnpm --dir docs verify
 

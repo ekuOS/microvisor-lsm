@@ -1,0 +1,74 @@
+---
+title: 从软件包仓库安装
+description: 在 x86-64 Linux 上通过 APT、DNF 或 pacman 安装 microvisor-rules。
+---
+
+这些仓库提供适用于 x86-64 Linux 的 `microvisor-rules`。安装后，请参阅[浏览器配置目录设置指南](/zh-CN)以启用保护。
+
+## 验证签名密钥
+
+下载[公钥](/signing-key.asc)并查看完整指纹：
+
+```sh
+curl -fLO https://ekuos.github.io/microvisor-lsm/signing-key.asc
+gpg --show-keys --fingerprint signing-key.asc
+```
+
+安装密钥之前，请通过其他可信渠道向维护者获取完整指纹并进行比对。使用 pacman 时，请将验证通过的指纹去掉空格后赋给 `$fingerprint`。
+
+## Debian 和 Ubuntu (APT)
+
+```sh
+sudo install -Dm644 signing-key.asc /etc/apt/keyrings/ekuos-microvisor.asc
+echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/ekuos-microvisor.asc] https://ekuos.github.io/microvisor-lsm/apt/ /' |
+  sudo tee /etc/apt/sources.list.d/ekuos-microvisor.list
+sudo apt update
+sudo apt install microvisor-rules
+```
+
+[APT 软件包索引](/apt/Packages)
+
+## Fedora (DNF)
+
+```sh
+sudo install -Dm644 signing-key.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-ekuos-microvisor
+```
+
+将以下内容保存为 `/etc/yum.repos.d/ekuos-microvisor.repo`：
+
+```ini
+[ekuos-microvisor]
+name=ekuOS Microvisor
+baseurl=https://ekuos.github.io/microvisor-lsm/dnf/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ekuos-microvisor
+```
+
+```sh
+sudo dnf install microvisor-rules
+```
+
+[DNF 仓库元数据](/dnf/repodata/repomd.xml)
+
+## Arch Linux (pacman)
+
+```sh
+sudo pacman-key --add signing-key.asc
+sudo pacman-key --lsign-key "$fingerprint"
+```
+
+在 `/etc/pacman.conf` 中添加以下内容：
+
+```ini
+[ekuos-microvisor]
+SigLevel = Required
+Server = https://ekuos.github.io/microvisor-lsm/pacman/$arch
+```
+
+```sh
+sudo pacman -Syu ekuos-microvisor/microvisor-rules
+```
+
+[pacman 仓库数据库](/pacman/x86_64/ekuos-microvisor.db)

@@ -1,0 +1,74 @@
+---
+title: Install from a package repository
+description: Install microvisor-rules on x86-64 Linux using APT, DNF, or pacman.
+---
+
+These repositories install `microvisor-rules` on x86-64 Linux. To enable file protection after installation, follow the [profile setup guide](/en).
+
+## Verify the signing key
+
+Download the [public key](/signing-key.asc) and inspect its full fingerprint:
+
+```sh
+curl -fLO https://ekuos.github.io/microvisor-lsm/signing-key.asc
+gpg --show-keys --fingerprint signing-key.asc
+```
+
+Compare it with the full fingerprint from the maintainer through a trusted channel before installing the key. For pacman, set `$fingerprint` to the verified fingerprint without spaces.
+
+## Debian and Ubuntu (APT)
+
+```sh
+sudo install -Dm644 signing-key.asc /etc/apt/keyrings/ekuos-microvisor.asc
+echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/ekuos-microvisor.asc] https://ekuos.github.io/microvisor-lsm/apt/ /' |
+  sudo tee /etc/apt/sources.list.d/ekuos-microvisor.list
+sudo apt update
+sudo apt install microvisor-rules
+```
+
+[APT package index](/apt/Packages)
+
+## Fedora (DNF)
+
+```sh
+sudo install -Dm644 signing-key.asc /etc/pki/rpm-gpg/RPM-GPG-KEY-ekuos-microvisor
+```
+
+Save this as `/etc/yum.repos.d/ekuos-microvisor.repo`:
+
+```ini
+[ekuos-microvisor]
+name=ekuOS Microvisor
+baseurl=https://ekuos.github.io/microvisor-lsm/dnf/
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ekuos-microvisor
+```
+
+```sh
+sudo dnf install microvisor-rules
+```
+
+[DNF repository metadata](/dnf/repodata/repomd.xml)
+
+## Arch Linux (pacman)
+
+```sh
+sudo pacman-key --add signing-key.asc
+sudo pacman-key --lsign-key "$fingerprint"
+```
+
+Add this to `/etc/pacman.conf`:
+
+```ini
+[ekuos-microvisor]
+SigLevel = Required
+Server = https://ekuos.github.io/microvisor-lsm/pacman/$arch
+```
+
+```sh
+sudo pacman -Syu ekuos-microvisor/microvisor-rules
+```
+
+[pacman repository database](/pacman/x86_64/ekuos-microvisor.db)
