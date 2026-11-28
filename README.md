@@ -5,16 +5,17 @@ storage, and other site data — from other programs on your Linux computer, eve
 when they run as your own user. It is a Linux Security Module, so it does not
 require SELinux or a background service.
 
+[User guide and `microvisor-rules` download](https://ekuos.github.io/microvisor-lsm/)
+
 ## What it protects
 
-Microvisor gives a browser and its profile the same numeric ID. Only a process
-started from the marked browser executable can open the marked profile directly.
-Other programs, including your terminal and file manager, get `Permission
-denied`. Normal Unix permissions still apply.
+Microvisor gives a browser and its profile the same numeric ID. Only processes
+with that ID can open the marked profile directly. Other programs, including
+your terminal and file manager, get `Permission denied`. Normal Unix
+permissions still apply.
 
-- Protection follows browser helper processes, so they keep access.
 - New files and folders inside the profile inherit its protection.
-- Different IDs keep separate browsers or profiles apart.
+- Different IDs keep separate browser executables and their data apart.
 - A file or folder with an invalid label is inaccessible.
 
 Code running inside the browser — extensions, debugging interfaces, IPC, and
@@ -30,8 +31,9 @@ direct file access; it does not revoke memory that a process already mapped.
 
 ## Protect a browser profile
 
-Use a fresh profile and stop all browser instances first. Replace `alice` with
-your desktop account and use the actual browser binary, not a shell launcher.
+Use a fresh profile and stop all browser instances first. Set the labels while
+Microvisor is inactive. Replace `alice` with your desktop account and use the
+actual browser binary, not a shell launcher.
 
 ```sh
 sudo install -d -m 0755 /var/lib/microvisor
@@ -40,7 +42,8 @@ sudo setfattr -n security.microvisor -v data:1 /var/lib/microvisor/chromium
 sudo setfattr -n security.microvisor -v exec:1 /usr/lib64/chromium-browser/chromium-browser
 ```
 
-Launch the browser with the protected directory as its profile:
+Boot with Microvisor active and launch the browser with the protected directory
+as its profile:
 
 ```sh
 /usr/lib64/chromium-browser/chromium-browser \
@@ -57,9 +60,9 @@ ls /var/lib/microvisor/chromium
 
 Check a label with `getfattr -n security.microvisor PATH`.
 
-To protect a second browser or a separate profile, use a new ID and mark both
-its executable and data directory with that ID. Cache or other directories that
-also need protection can use the same data ID as the profile.
+To protect a second browser with a different executable, use a new ID and mark
+both its executable and data directory with that ID. Cache or other directories
+that also need protection can use the same data ID as the profile.
 
 ## Use a configuration file
 

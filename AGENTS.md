@@ -119,6 +119,28 @@ changes. Removing a YAML entry does not remove existing labels.
 This is the native LSM schema; it does not use the UUIDs or SELinux domain and
 role fields from the SELinux tool.
 
+## GitHub Pages
+
+The [Pages workflow](.github/workflows/pages.yml) builds the Astro/Fumapress
+MDX site and adds the static x86-64 Linux rules tool and its `SHA256SUMS`
+under `downloads/`. Set the repository's **Settings → Pages → Source** to
+**GitHub Actions**. Pushes to `main` publish the site, as does a manual run on
+`main` with `publish` enabled. Pull requests build and verify the site.
+
+Run the same checks locally with Node.js 24, pnpm 10.33.0, and the Rust musl
+target installed:
+
+```sh
+export DOCS_SITE_URL=https://ekuos.github.io DOCS_BASE_PATH=/microvisor-lsm
+pnpm --dir docs install --frozen-lockfile
+pnpm --dir docs types:check
+pnpm --dir docs build
+rustup target add x86_64-unknown-linux-musl
+cargo test --locked --release --manifest-path userspace/Cargo.toml --target x86_64-unknown-linux-musl
+bash packaging/package-userspace.sh docs/dist/downloads
+pnpm --dir docs verify
+```
+
 ## Migrate or maintain a profile
 
 Stop the browser and boot without `microvisor` in the active LSM list before
