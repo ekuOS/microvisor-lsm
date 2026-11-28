@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::Path;
-use std::process::ExitCode;
+use std::process::{Command, ExitCode, Stdio};
 
 const CONFIG_PATH: &str = "/etc/microvisor.yml";
 const MAX_CONFIG_BYTES: usize = 256 * 1024;
@@ -119,7 +119,21 @@ fn render(mut config: Config, mut output: impl Write) -> Result<(), Box<dyn Erro
     Ok(())
 }
 
-fn run() -> Result<(), Box<dyn Error>> {
+fn apply(script: &[u8]) -> Result<(), Box<dyn Error>> {
+    let mut child = Command::new("/bin/sh")
+        .arg("-s")
+        .stdin(Stdio::piped())
+        .spawn()?;
+    let write = child.stdin.take().unwrap().write_all(script);
+    let status = child.wait()?;
+    if !status.success() {
+        return Err(format!("label script failed: {status}").into());
+    }
+    write?;
+    Ok(())
+}
+
+fn run(apply_labels: bool) -> Result<(), Box<dyn Error>> {
     let mut input = String::new();
     File::open(CONFIG_PATH)?
         .take((MAX_CONFIG_BYTES + 1) as u64)
@@ -128,15 +142,26 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Err("configuration exceeds 256 KiB".into());
     }
     let config = serde_saphyr::from_str(&input)?;
-    render(config, io::stdout().lock())
+    if apply_labels {
+        let mut script = Vec::new();
+        render(config, &mut script)?;
+        apply(&script)
+    } else {
+        render(config, io::stdout().lock())
+    }
 }
 
 fn main() -> ExitCode {
-    if std::env::args_os().len() != 1 {
-        eprintln!("usage: microvisor-rules (reads {CONFIG_PATH})");
-        return ExitCode::FAILURE;
-    }
-    match run() {
+    let mut args = std::env::args_os().skip(1);
+    let apply_labels = match (args.next(), args.next()) {
+        (None, None) => false,
+        (Some(command), None) if command == "apply" => true,
+        _ => {
+            eprintln!("usage: microvisor-rules [apply] (reads {CONFIG_PATH})");
+            return ExitCode::FAILURE;
+        }
+    };
+    match run(apply_labels) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("microvisor-rules: {CONFIG_PATH}: {error}");
@@ -181,5 +206,12 @@ mod tests {
             assert!(render(serde_saphyr::from_str(config).unwrap(), &mut output).is_err());
             assert!(output.is_empty());
         }
+    }
+
+    #[test]
+    fn apply_runs_the_label_script_and_reports_failure() {
+        assert!(apply(b"exit 0\n").is_ok());
+        let error = apply(b"exit 7\n").unwrap_err();
+        assert_eq!(error.to_string(), "label script failed: exit status: 7");
     }
 }

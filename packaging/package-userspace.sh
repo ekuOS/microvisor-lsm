@@ -42,7 +42,7 @@ fi
 
 status=0
 usage=$("$binary" --help 2>&1) || status=$?
-if [[ $status != 1 || $usage != 'usage: microvisor-rules (reads /etc/microvisor.yml)' ]]; then
+if [[ $status != 1 || $usage != 'usage: microvisor-rules [apply] (reads /etc/microvisor.yml)' ]]; then
     printf 'Unexpected output from packaged executable (status %s): %s\n' "$status" "$usage" >&2
     exit 1
 fi
