@@ -55,7 +55,7 @@ Start with an existing `.config`, or run `make LLVM=1 defconfig` to create
 one. Enable Microvisor and append it to the existing LSM list.
 
 ```sh
-scripts/config -e SECURITY -e SECURITYFS -e SECURITY_MICROVISOR
+scripts/config -e SECURITY -e SECURITYFS -e SECURITY_MICROVISOR -d RUST
 make LLVM=1 olddefconfig
 lsms=$(scripts/config -s LSM)
 scripts/config --set-str LSM "${lsms:+$lsms,}microvisor"

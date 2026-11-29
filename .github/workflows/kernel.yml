@@ -53,7 +53,7 @@ jobs:
         run: |
           make LLVM=1 defconfig
           scripts/config -e SECURITY -e SECURITYFS -e PRINTK \
-            -e SECURITY_MICROVISOR -d SECURITY_SELINUX \
+            -e SECURITY_MICROVISOR -d RUST -d SECURITY_SELINUX \
             -e EXT4_FS -e VIRTIO_PCI -e VIRTIO_BLK
           make LLVM=1 olddefconfig
           lsms=$(scripts/config -s LSM)
