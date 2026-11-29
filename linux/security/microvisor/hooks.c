@@ -31,9 +31,10 @@ static int *inode_label(const struct inode *inode)
 static void log_denial(const char *operation, const struct inode *inode,
 		       u32 subject, int label, u32 target, int error)
 {
-	pr_warn_ratelimited("microvisor: denied %s (error %d): comm=%s pid=%d subject=%u target=%u label=%d inode=%lu\n",
+	pr_warn_ratelimited("microvisor: denied %s (error %d): comm=%s pid=%d subject=%u target=%u label=%d inode=%llu\n",
 			    operation, error, current->comm, current->pid, subject,
-			    target, label, inode ? inode->i_ino : 0UL);
+			    target, label,
+			    inode ? (unsigned long long)inode->i_ino : 0ULL);
 }
 
 /* These local filesystems persist security_inode_init_security() xattrs. */
