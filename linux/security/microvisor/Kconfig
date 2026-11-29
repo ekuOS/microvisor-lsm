@@ -16,4 +16,8 @@ config MICROVISOR_PTRACE
 config MICROVISOR_FD
 	bool "Restrict use of descriptors opened by protected applications"
 	depends on SECURITY_MICROVISOR
-	default y
+	default n
+	help
+	  Restrict cross-profile receipt and use of descriptors for labeled
+	  files. Disabled by default because browser IPC, such as Wayland
+	  shared memory, passes descriptors to unprofiled processes.

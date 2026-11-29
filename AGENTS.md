@@ -92,12 +92,13 @@ setgid bits do not select the profile.
   directly, without stacked mounts over the data. While active, Microvisor
   permits `security.microvisor` changes only for processes with
   `CAP_SYS_ADMIN` in the initial user namespace.
-- **Process and descriptor access:** `CONFIG_MICROVISOR_PTRACE` and
-  `CONFIG_MICROVISOR_FD` are enabled by default. They restrict cross-profile
-  tracing and the receipt or use of descriptors for labeled files. Unlabeled
-  descriptors, such as Wayland shared memory and sockets, remain shareable.
-  These are system-wide switches; a helper that enters another profile cannot
-  use inherited descriptors for protected data.
+- **Process and descriptor access:** `CONFIG_MICROVISOR_PTRACE` is enabled by
+  default and restricts cross-profile tracing. `CONFIG_MICROVISOR_FD` is
+  opt-in (`block_fd_use` is false by default); when enabled, it restricts the
+  receipt or use of descriptors for labeled files. Unlabeled descriptors, such
+  as Wayland shared memory and sockets, remain shareable. These are
+  system-wide switches; a helper that enters another profile cannot use
+  inherited descriptors for protected data when FD blocking is enabled.
 
 ### Scope
 
