@@ -104,3 +104,4 @@ jobs:
             -nographic -kernel arch/x86/boot/bzImage -drive file=test.ext4,if=virtio,format=raw \
             -append 'root=/dev/vda rw init=/init console=ttyS0 panic=-1 lsm=capability,microvisor' | tee vm.log
           grep -F 'microvisor: runtime checks passed' vm.log
+          grep -F 'microvisor: denied ' vm.log

@@ -6,6 +6,7 @@
 #include <linux/lsm_hooks.h>
 #include <linux/mount.h>
 #include <linux/personality.h>
+#include <linux/printk.h>
 #include <linux/xattr.h>
 #include <linux/magic.h>
 
@@ -25,6 +26,14 @@ static struct lsm_blob_sizes blobs __ro_after_init = {
 static int *inode_label(const struct inode *inode)
 {
 	return inode->i_security + blobs.lbs_inode;
+}
+
+static void log_denial(const char *operation, const struct inode *inode,
+		       u32 subject, int label, u32 target, int error)
+{
+	pr_warn_ratelimited("microvisor: denied %s (error %d): comm=%s pid=%d subject=%u target=%u label=%d inode=%lu\n",
+			    operation, error, current->comm, current->pid, subject,
+			    target, label, inode ? inode->i_ino : 0UL);
 }
 
 /* These local filesystems persist security_inode_init_security() xattrs. */
@@ -64,21 +73,32 @@ static void load_label(struct dentry *dentry, struct inode *inode)
 	WRITE_ONCE(*inode_label(inode), label);
 }
 
+static u32 *profile(const struct cred *cred)
+{
+	return cred->security + blobs.lbs_cred;
+}
+
 static int inherit_label(struct inode *inode, struct inode *dir, const struct qstr *name,
 			 struct xattr *xattrs, int *count)
 {
 	int parent = READ_ONCE(*inode_label(dir));
 	struct xattr *xattr;
 
-	if (parent == INT_MIN)
+	if (parent == INT_MIN) {
+		log_denial("inherit", inode, *profile(current_cred()), parent, 0,
+			   -EACCES);
 		return -EACCES;
+	}
 	if (parent <= 0) {
 		WRITE_ONCE(*inode_label(inode), 0);
 		return -EOPNOTSUPP;
 	}
 	xattr = lsm_get_xattr_slot(xattrs, count);
-	if (!xattr)
+	if (!xattr) {
+		log_denial("inherit", inode, *profile(current_cred()), parent, 0,
+			   -EACCES);
 		return -EACCES;
+	}
 	xattr->name = "microvisor";
 	xattr->value = kasprintf(GFP_NOFS, "data:%d", parent);
 	if (!xattr->value)
@@ -86,11 +106,6 @@ static int inherit_label(struct inode *inode, struct inode *dir, const struct qs
 	xattr->value_len = strlen(xattr->value);
 	WRITE_ONCE(*inode_label(inode), parent);
 	return 0;
-}
-
-static u32 *profile(const struct cred *cred)
-{
-	return cred->security + blobs.lbs_cred;
 }
 
 static void copy_profile(struct cred *new, const struct cred *old)
@@ -108,15 +123,18 @@ static int exec_profile(struct linux_binprm *bprm, const struct file *file)
 {
 	struct inode *inode = file_inode(file);
 	u32 old = *profile(current_cred());
+	int label = READ_ONCE(*inode_label(inode));
 	bool trusted = file == bprm->file && uid_eq(inode->i_uid, GLOBAL_ROOT_UID) &&
 		!(inode->i_mode & (S_IWGRP | S_IWOTH)) &&
 		inode->i_sb->s_user_ns == &init_user_ns &&
 		file_mnt_idmap(file) == &nop_mnt_idmap && mnt_may_suid(file->f_path.mnt);
-	int next = microvisor_exec(old, READ_ONCE(*inode_label(inode)), trusted,
+	int next = microvisor_exec(old, label, trusted,
 				   !bprm->unsafe && current_user_ns() == &init_user_ns);
 
-	if (next < 0)
+	if (next < 0) {
+		log_denial("exec", inode, old, label, 0, next);
 		return next;
+	}
 	if (next && next != old) {
 		bprm->secureexec = 1;
 		bprm->interp_flags |= BINPRM_FLAGS_ENFORCE_NONDUMP;
@@ -128,8 +146,13 @@ static int exec_profile(struct linux_binprm *bprm, const struct file *file)
 
 static int check_inode(struct inode *inode)
 {
-	return microvisor_access(*profile(current_cred()),
-				 READ_ONCE(*inode_label(inode)), 0);
+	u32 subject = *profile(current_cred());
+	int label = READ_ONCE(*inode_label(inode));
+	int ret = microvisor_access(subject, label, 0);
+
+	if (ret)
+		log_denial("inode access", inode, subject, label, 0, ret);
+	return ret;
 }
 
 static int check_permission(struct inode *inode, int mask)
@@ -168,11 +191,23 @@ static int check_getxattr(struct dentry *entry, const char *name)
 	return check_dentry(entry);
 }
 
+static int check_label_change(struct dentry *entry, const char *operation)
+{
+	struct inode *inode;
+
+	if (capable(CAP_SYS_ADMIN))
+		return 0;
+	inode = d_backing_inode(entry);
+	log_denial(operation, inode, *profile(current_cred()),
+		   inode ? READ_ONCE(*inode_label(inode)) : INT_MIN, 0, -EPERM);
+	return -EPERM;
+}
+
 static int check_removexattr(struct mnt_idmap *idmap, struct dentry *entry,
 			     const char *name)
 {
 	if (!strcmp(name, MV_XATTR))
-		return capable(CAP_SYS_ADMIN) ? 0 : -EPERM;
+		return check_label_change(entry, "label removal");
 	return check_dentry(entry);
 }
 
@@ -180,7 +215,7 @@ static int check_setxattr(struct mnt_idmap *idmap, struct dentry *entry,
 			  const char *name, const void *value, size_t size, int flags)
 {
 	if (!strcmp(name, MV_XATTR))
-		return capable(CAP_SYS_ADMIN) ? 0 : -EPERM;
+		return check_label_change(entry, "label set");
 	return check_dentry(entry);
 }
 
@@ -207,12 +242,18 @@ static int check_setacl(struct mnt_idmap *idmap, struct dentry *entry,
 
 static int check_link(struct dentry *src, struct inode *dir, struct dentry *dst)
 {
+	struct inode *inode = d_backing_inode(src);
+	int directory = READ_ONCE(*inode_label(dir));
+	int incoming = READ_ONCE(*inode_label(inode));
 	int ret = check_dentry(src);
 
 	if (ret)
 		return ret;
-	return microvisor_insert(READ_ONCE(*inode_label(dir)),
-				 READ_ONCE(*inode_label(d_backing_inode(src))));
+	ret = microvisor_insert(directory, incoming);
+	if (ret)
+		log_denial("link", inode, *profile(current_cred()), incoming,
+			   directory, ret);
+	return ret;
 }
 
 static int check_rename(struct inode *old_dir, struct dentry *src,
@@ -228,7 +269,11 @@ static int check_rename(struct inode *old_dir, struct dentry *src,
 
 static int check_file(struct file *file)
 {
+	struct inode *inode = file_inode(file);
 	u32 opener = 0;
+	u32 subject = *profile(current_cred());
+	int label = READ_ONCE(*inode_label(inode));
+	int ret;
 
 	/* ELF loading can continue after exec_profile's new creds take effect.
 	 * As in apparmor_file_open(), __FMODE_EXEC identifies the kernel's
@@ -238,8 +283,10 @@ static int check_file(struct file *file)
 	    !(current->in_execve && (file->f_flags & __FMODE_EXEC)))
 		opener = *profile(file->f_cred);
 
-	return microvisor_access(*profile(current_cred()),
-				 READ_ONCE(*inode_label(file_inode(file))), opener);
+	ret = microvisor_access(subject, label, opener);
+	if (ret)
+		log_denial("file access", inode, subject, label, opener, ret);
+	return ret;
 }
 
 static int check_io(struct file *file, int mask)
@@ -271,12 +318,24 @@ static u32 task_profile(struct task_struct *task)
 
 static int check_ptrace(struct task_struct *child, unsigned int mode)
 {
-	return microvisor_access(*profile(current_cred()), 0, task_profile(child));
+	u32 subject = *profile(current_cred());
+	u32 target = task_profile(child);
+	int ret = microvisor_access(subject, 0, target);
+
+	if (ret)
+		log_denial("ptrace", NULL, subject, 0, target, ret);
+	return ret;
 }
 
 static int check_traceme(struct task_struct *parent)
 {
-	return microvisor_access(task_profile(parent), 0, *profile(current_cred()));
+	u32 subject = task_profile(parent);
+	u32 target = *profile(current_cred());
+	int ret = microvisor_access(subject, 0, target);
+
+	if (ret)
+		log_denial("traceme", NULL, subject, 0, target, ret);
+	return ret;
 }
 #endif
 

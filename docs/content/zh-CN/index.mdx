@@ -41,4 +41,4 @@ sha256sum -c SHA256SUMS &&
 
 4. 以桌面用户身份运行带有 `--user-data-dir=/var/lib/microvisor/chromium` 参数的 Chromium。Chromium 应当可以打开此配置目录，而在普通终端中尝试列出同一目录时应收到 `Permission denied`。
 
-更改或删除标签前，请关闭浏览器。Microvisor 启用期间，root 仍可更改标签，其他用户不能。浏览器更新可能替换可执行文件，请在更新后检查标签。
+更改或删除标签前，请关闭浏览器。Microvisor 启用期间，root 仍可更改标签，其他用户不能。浏览器更新可能替换可执行文件，请在更新后检查标签。被拒绝的访问会记录到内核日志中，可用 `dmesg` 查看。

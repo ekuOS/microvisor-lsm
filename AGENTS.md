@@ -181,9 +181,11 @@ the labeled executable with an unlabeled one.
 ## Implementation and CI
 
 The Rust policy is in `linux/security/microvisor/policy.rs`; `hooks.c` connects
-it to the kernel and handles credential and inode security storage. Like
-SELinux, Microvisor loads labels at inode instantiation and supplies persistent
-labels to the filesystem at inode creation. CI builds the kernel with SELinux
-disabled and boots an ext4 VM to test profile transitions, label inheritance,
-and access restrictions. The independent `linux/security/rust-example/` LSM
+it to the kernel and handles credential and inode security storage. Denials are
+logged with `pr_warn_ratelimited()` so `dmesg` shows the process, profile IDs,
+and inode without flooding the log. Like SELinux, Microvisor loads labels at
+inode instantiation and supplies persistent labels to the filesystem at inode
+creation. CI builds the kernel with SELinux disabled and boots an ext4 VM to
+test profile transitions, label inheritance, access restrictions, and denial
+logging. The independent `linux/security/rust-example/` LSM
 demonstrates the Rust `syslog` hook.

@@ -41,4 +41,4 @@ The tool labels your files. Protection requires a Linux kernel with Microvisor e
 
 4. Launch Chromium with `--user-data-dir=/var/lib/microvisor/chromium` as your desktop user. Chromium should open the profile; listing the same directory from a normal terminal should return `Permission denied`.
 
-Stop the browser before changing or removing labels. Root can change labels while Microvisor is active; other users cannot. Check the browser executable's label after package updates, which may replace the executable.
+Stop the browser before changing or removing labels. Root can change labels while Microvisor is active; other users cannot. Check the browser executable's label after package updates, which may replace the executable. Denied access is recorded in the kernel log; inspect it with `dmesg`.

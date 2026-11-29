@@ -58,7 +58,8 @@ ls /var/lib/microvisor/chromium
 # Permission denied
 ```
 
-Check a label with `getfattr -n security.microvisor PATH`.
+Check a label with `getfattr -n security.microvisor PATH`. Denied access is
+recorded in the kernel log; inspect it with `dmesg`.
 
 To protect a second browser with a different executable, use a new ID and mark
 both its executable and data directory with that ID. Cache or other directories
