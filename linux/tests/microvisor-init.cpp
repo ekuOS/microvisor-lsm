@@ -108,6 +108,8 @@ auto check_other_profile() noexcept -> void {
 
 auto check_unprofiled_app() noexcept -> void {
     check(open("/data", O_RDONLY) == -1 && errno == EACCES, "an unlabeled app must not open protected data");
+    check(open("/other-data", O_RDONLY) == -1 && errno == EACCES,
+          "an unlabeled app must not open another profile's data");
     check(open("/ordinary", O_RDONLY) >= 0, "an unlabeled app could not open an ordinary file");
 }
 
