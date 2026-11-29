@@ -23,8 +23,8 @@ failure messages.
 
 Microvisor implements the core data protection of
 [Microvisor for SELinux](https://github.com/nexryai/microvisor) in C and runs
-without SELinux or a background service. The userspace rules generator is
-written in Rust; the kernel does not use Rust.
+without SELinux or a background service. Microvisor's kernel code is C; the
+userspace rules generator is Rust, and other kernel code may use Rust.
 
 ## Repository layout
 
@@ -55,7 +55,7 @@ Start with an existing `.config`, or run `make LLVM=1 defconfig` to create
 one. Enable Microvisor and append it to the existing LSM list.
 
 ```sh
-scripts/config -e SECURITY -e SECURITYFS -e SECURITY_MICROVISOR -d RUST
+scripts/config -e SECURITY -e SECURITYFS -e SECURITY_MICROVISOR
 make LLVM=1 olddefconfig
 lsms=$(scripts/config -s LSM)
 scripts/config --set-str LSM "${lsms:+$lsms,}microvisor"

@@ -23,10 +23,10 @@ jobs:
     steps:
       - name: Install kernel build dependencies
         run: |
-          dnf -y install bc binutils bison cargo clang cpio curl \
+          dnf -y install bc binutils bindgen-cli bison cargo clang cpio curl \
             diffutils elfutils-libelf-devel findutils flex git-core lld llvm \
             e2fsprogs glibc-static gzip libstdc++-static make openssl-devel patch perl-interpreter python3 \
-            qemu-system-x86-core rust tar xz
+            qemu-system-x86-core rust rust-src tar xz
 
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -53,7 +53,7 @@ jobs:
         run: |
           make LLVM=1 defconfig
           scripts/config -e SECURITY -e SECURITYFS -e PRINTK \
-            -e SECURITY_MICROVISOR -d RUST -d SECURITY_SELINUX \
+            -e SECURITY_MICROVISOR -d SECURITY_SELINUX \
             -e EXT4_FS -e VIRTIO_PCI -e VIRTIO_BLK
           make LLVM=1 olddefconfig
           lsms=$(scripts/config -s LSM)
