@@ -86,19 +86,26 @@ auto check_browser_profile() noexcept -> void {
     check(dup2(data, inherited_data_fd) == inherited_data_fd, "could not duplicate the protected descriptor");
     check(dup2(ordinary, inherited_ordinary_fd) == inherited_ordinary_fd, "could not duplicate the ordinary descriptor");
     execl("/helper", "/helper", static_cast<const char*>(nullptr));
-    check(false, "browser could not execute the unprofiled helper");
+    check(false, "browser could not execute the helper");
 }
 
-auto check_unprofiled_helper() noexcept -> void {
+auto check_helper_profile() noexcept -> void {
     char byte{};
-    check(read(inherited_data_fd, &byte, sizeof(byte)) == -1 && errno == EACCES,
-          "helper must not read the inherited protected descriptor");
-    check(read(inherited_ordinary_fd, &byte, sizeof(byte)) == -1 && errno == EACCES,
-          "helper must not use an ordinary descriptor opened by the browser");
-    check(open("/profile/cookies", O_RDONLY) == -1 && errno == EACCES,
-          "helper must lose access to the profile after exec");
-    check(open("/scratch/alias", O_RDONLY) == -1 && errno == EACCES,
-          "helper must not bypass the inherited label through a hard link");
+    check(read(inherited_data_fd, &byte, sizeof(byte)) == 0,
+          "helper could not read the inherited protected descriptor");
+    check(read(inherited_ordinary_fd, &byte, sizeof(byte)) == 0,
+          "helper could not use an ordinary descriptor opened by the browser");
+    check(open("/profile/cookies", O_RDONLY) >= 0,
+          "helper lost access to the profile after exec");
+    check(open("/scratch/alias", O_RDONLY) >= 0,
+          "helper lost access through a hard link after exec");
+    execl("/helper", "/helper", "grandchild", static_cast<const char*>(nullptr));
+    check(false, "helper could not execute a grandchild");
+}
+
+auto check_grandchild_profile() noexcept -> void {
+    check(open("/data", O_RDONLY) >= 0, "grandchild lost access to the protected data");
+    check(open("/profile/cookies", O_RDONLY) >= 0, "grandchild lost access to the profile");
 }
 
 auto check_other_profile() noexcept -> void {
@@ -143,7 +150,11 @@ auto main(int argc, char** argv) -> int {
             check_browser_profile();
         }
     } else if (executable == "/helper") {
-        check_unprofiled_helper();
+        if (argc > 1 && std::string_view{argv[1]} == "grandchild") {
+            check_grandchild_profile();
+        } else {
+            check_helper_profile();
+        }
     } else if (executable == "/other") {
         check_other_profile();
     } else {

@@ -36,7 +36,12 @@ extern "C" fn microvisor_exec(old: u32, label: i32, trusted: bool, safe_transiti
     if label == i32::MIN {
         return EACCES.to_errno();
     }
-    if label >= 0 {
+    // Unmarked programs inherit the caller's profile, including descendants
+    // launched after intermediate execs.
+    if label == 0 {
+        return old as i32;
+    }
+    if label > 0 {
         return 0;
     }
     let next = -label;

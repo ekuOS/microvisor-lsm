@@ -16,12 +16,16 @@ your terminal and file manager, get `Permission denied`. Normal Unix
 permissions still apply.
 
 - New files and folders inside the profile inherit its protection.
+- Processes started by the browser inherit its profile, including helpers and
+  their descendants.
 - Different IDs keep separate browser executables and their data apart.
 - A file or folder with an invalid label is inaccessible.
 
 Code running inside the browser — extensions, debugging interfaces, IPC, and
-command-line options that export data — remains trusted. Microvisor prevents
-direct file access; it does not revoke memory that a process already mapped.
+command-line options that export data — remains trusted. Only mark trusted
+executables: anything they execute can access the same data. Microvisor
+prevents direct file access; it does not revoke memory that a process already
+mapped.
 
 ## Requirements
 

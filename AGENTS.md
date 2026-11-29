@@ -80,12 +80,14 @@ permissions. Profile IDs are decimal integers from `1` to `2147483647`,
 without leading zeros or a trailing newline. Unix group membership and
 setgid bits do not select the profile.
 
-- **Process identity:** The profile survives `fork` and Unix credential
-  changes. Executing an unmarked program clears it. Only mark trusted,
-  root-owned native binaries and helpers that need access. Entering a new
+- **Process identity:** The profile survives `fork`, Unix credential changes,
+  and `exec` of an unmarked program. Every process started by a profiled
+  executable inherits the profile, including descendants that pass through
+  intermediate unmarked execs. Only mark trusted, root-owned native binaries:
+  anything they execute can access the same data. Entering a different marked
   profile requires a trusted executable mount and a safe `exec` from the
-  initial user namespace, and enables secure exec. For example, an
-  unprofiled process with `no_new_privs` cannot enter.
+  initial user namespace, and enables secure exec. For example, an unprofiled
+  process with `no_new_privs` cannot enter.
 - **Persistent data labels:** New files and subdirectories inherit the
   parent's data label. A hard link shares the file's label, and moving or
   linking a file into a protected directory requires a matching label.
@@ -96,8 +98,8 @@ setgid bits do not select the profile.
 - **Process and descriptor access:** `CONFIG_MICROVISOR_PTRACE` and
   `CONFIG_MICROVISOR_FD` are enabled by default. They restrict cross-profile
   tracing and the receipt or use of descriptors opened by the browser.
-  These are system-wide switches; an unmarked helper may be unable to use
-  inherited browser descriptors.
+  These are system-wide switches; a helper that enters another profile cannot
+  use inherited browser descriptors.
 
 ### Scope
 
