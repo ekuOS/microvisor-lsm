@@ -16,31 +16,39 @@ Microvisor は x86-64 Linux 向けの署名付きパッケージリポジトリ�
 
 [パッケージリポジトリからのインストール手順](/ja/installation) で署名鍵の確認、パッケージマネージャーの設定、`microvisor-rules` のインストールを行ってください。
 
-## Chromium のプロファイルを保護する
+## Google Chrome のプロファイルを保護する
 
-保護には Microvisor を有効にした Linux カーネルと、ローカルの ext4、XFS、または Btrfs 上のプロファイルが必要です。
+保護には Microvisor を有効にした Linux カーネルと、ローカルの ext4、XFS、または Btrfs 上のプロファイルが必要です。プロファイルディレクトリがまだない場合は、Chrome を一度起動して終了してから続行してください。
 
-1. Chromium を終了します。普段使うユーザーが所有する新しいプロファイルディレクトリを作成します。
-2. 次の例を `/etc/microvisor.yml` に保存します。パスは実際のプロファイルディレクトリと、信頼できる root 所有の Chromium バイナリに置き換えます。起動用のスクリプトは指定しません。
+1. Chrome を終了します。
+2. 次の例を `/etc/microvisor.yml` に保存します。`nexryai` は実際のデスクトップアカウントに置き換えます。
+3. Chrome を停止した状態で、root としてラベルを適用します。
+4. Chrome を通常どおり起動し、ほかのプログラムからプロファイルを保護できていることを確認します。
 
-   ```yaml
-   schema_version: 1
-   profiles:
-     - id: 1
-       executable: /usr/lib64/chromium-browser/chromium-browser
-       data_directories:
-         - /var/lib/microvisor/chromium
-   ```
+```yaml
+schema_version: 1
+profiles:
+  - id: 1
+    executable: /opt/google/chrome/chrome
+    data_directories:
+      - /home/nexryai/.config/google-chrome
+      - /home/nexryai/.cache/google-chrome
+```
 
-3. ラベルを適用します。実行するコマンドを先に確認するには、引数なしで `microvisor-rules` を実行します。
+```sh
+sudo microvisor-rules apply
+```
 
-   ```sh
-   sudo microvisor-rules apply
-   ```
+```sh
+/opt/google/chrome/chrome
+```
 
-4. 普段使うユーザーで Chromium を `--user-data-dir=/var/lib/microvisor/chromium` 付きで起動します。Chromium はプロファイルを開けますが、通常の端末から同じディレクトリを一覧表示すると `Permission denied` になります。
+```sh
+ls /home/nexryai/.config/google-chrome
+# Permission denied
+```
 
-ラベルを変更または削除する前に、ブラウザーを終了してください。Microvisor が有効な間も root はラベルを変更できますが、ほかのユーザーは変更できません。ブラウザーの更新で実行ファイルが置き換わることがあるので、更新後はラベルを確認してください。拒否されたアクセスはカーネルログに記録され、`dmesg` で確認できます。
+実行するラベルコマンドを先に確認するには、引数なしで `microvisor-rules` を実行します。ラベルを変更または削除する前に、ブラウザーを終了してください。Microvisor が有効な間も root はラベルを変更できますが、ほかのユーザーは変更できません。ブラウザーの更新で実行ファイルが置き換わることがあるので、更新後はラベルを確認してください。拒否されたアクセスはカーネルログに記録され、`dmesg` で確認できます。
 
 ## tarball からインストール
 

@@ -16,31 +16,39 @@ Microvisor provides signed package repositories for x86-64 Linux:
 
 Follow [install from a package repository](/en/installation) to verify the signing key, configure your package manager, and install `microvisor-rules`.
 
-## Protect a Chromium profile
+## Protect a Google Chrome profile
 
-Protection requires a Linux kernel with Microvisor enabled and a profile on a local ext4, XFS, or Btrfs filesystem.
+Protection requires a Linux kernel with Microvisor enabled and a profile on a local ext4, XFS, or Btrfs filesystem. If the profile directories do not exist yet, start Chrome once, close it, and then continue.
 
-1. Close Chromium. Create a fresh profile directory owned by your desktop account.
-2. Save this example as `/etc/microvisor.yml`. Replace the paths with your profile directory and the trusted, root-owned Chromium binary, rather than a launcher script.
+1. Close Chrome.
+2. Save this example as `/etc/microvisor.yml`. Replace `nexryai` with your desktop account.
+3. Apply the labels as root with Chrome stopped.
+4. Launch Chrome normally and verify that the profile is protected from other programs.
 
-   ```yaml
-   schema_version: 1
-   profiles:
-     - id: 1
-       executable: /usr/lib64/chromium-browser/chromium-browser
-       data_directories:
-         - /var/lib/microvisor/chromium
-   ```
+```yaml
+schema_version: 1
+profiles:
+  - id: 1
+    executable: /opt/google/chrome/chrome
+    data_directories:
+      - /home/nexryai/.config/google-chrome
+      - /home/nexryai/.cache/google-chrome
+```
 
-3. Apply the labels. To preview the commands first, run `microvisor-rules` without arguments.
+```sh
+sudo microvisor-rules apply
+```
 
-   ```sh
-   sudo microvisor-rules apply
-   ```
+```sh
+/opt/google/chrome/chrome
+```
 
-4. Launch Chromium with `--user-data-dir=/var/lib/microvisor/chromium` as your desktop user. Chromium should open the profile; listing the same directory from a normal terminal should return `Permission denied`.
+```sh
+ls /home/nexryai/.config/google-chrome
+# Permission denied
+```
 
-Stop the browser before changing or removing labels. Root can change labels while Microvisor is active; other users cannot. Check the browser executable's label after package updates, which may replace the executable. Denied access is recorded in the kernel log; inspect it with `dmesg`.
+To preview the label commands first, run `microvisor-rules` without arguments. Stop the browser before changing or removing labels. Root can change labels while Microvisor is active; other users cannot. Check the browser executable's label after package updates, which may replace the executable. Denied access is recorded in the kernel log; inspect it with `dmesg`.
 
 ## Install from the tarball
 
