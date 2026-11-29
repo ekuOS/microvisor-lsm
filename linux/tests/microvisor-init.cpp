@@ -27,14 +27,19 @@ constexpr int inherited_data_fd = 20;
 constexpr int inherited_ordinary_fd = 21;
 constexpr char label_name[] = "security.microvisor";
 
-auto run_child(gid_t gid, const char* executable) noexcept -> void {
+auto run_child(gid_t gid, const char* executable,
+               const char* argument = nullptr) noexcept -> void {
     const pid_t child = fork();
     check(child >= 0, "fork failed");
     if (child == 0) {
         check(setgid(gid) == 0, "could not set the child GID");
         check(setuid(desktop_uid) == 0, "could not set the child UID");
         if (executable != nullptr) {
-            execl(executable, executable, static_cast<const char*>(nullptr));
+            if (argument != nullptr) {
+                execl(executable, executable, argument, static_cast<const char*>(nullptr));
+            } else {
+                execl(executable, executable, static_cast<const char*>(nullptr));
+            }
             check(false, executable);
         }
         check(open("/ordinary", O_RDONLY) >= 0, "unprofiled process could not open an ordinary file");
@@ -101,12 +106,40 @@ auto check_other_profile() noexcept -> void {
     check(open("/data", O_RDONLY) == -1 && errno == EACCES, "second profile must not open the first profile's data");
 }
 
+auto check_unprofiled_app() noexcept -> void {
+    check(open("/data", O_RDONLY) == -1 && errno == EACCES, "an unlabeled app must not open protected data");
+    check(open("/ordinary", O_RDONLY) >= 0, "an unlabeled app could not open an ordinary file");
+}
+
+auto check_unprivileged_label_change() noexcept -> void {
+    const pid_t child = fork();
+    check(child >= 0, "fork failed");
+    if (child == 0) {
+        constexpr auto label = "exec:2"sv;
+        check(setgid(desktop_gid) == 0, "could not set the child GID");
+        check(setuid(desktop_uid) == 0, "could not set the child UID");
+        check(setxattr("/app", label_name, label.data(), label.size(), 0) == -1 && errno == EPERM,
+              "non-root must not replace an active executable label");
+        check(removexattr("/app", label_name) == -1 && errno == EPERM,
+              "non-root must not remove an active executable label");
+        _exit(EXIT_SUCCESS);
+    }
+
+    int status{};
+    check(waitpid(child, &status, 0) == child, "waitpid failed");
+    check(WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS, "non-root label change test failed");
+}
+
 }  // namespace
 
-auto main(int, char** argv) -> int {
+auto main(int argc, char** argv) -> int {
     const std::string_view executable{argv[0]};
     if (executable == "/app") {
-        check_browser_profile();
+        if (argc > 1 && std::string_view{argv[1]} == "unprofiled") {
+            check_unprofiled_app();
+        } else {
+            check_browser_profile();
+        }
     } else if (executable == "/helper") {
         check_unprofiled_helper();
     } else if (executable == "/other") {
@@ -114,10 +147,15 @@ auto main(int, char** argv) -> int {
     } else {
         check(getpid() == 1, "the test runner must run as PID 1");
         constexpr auto other_label = "exec:2"sv;
-        check(setxattr("/app", label_name, other_label.data(), other_label.size(), 0) == -1 && errno == EPERM,
-              "root must not replace an active executable label");
-        check(removexattr("/app", label_name) == -1 && errno == EPERM,
-              "root must not remove an active executable label");
+        constexpr auto original_label = "exec:1"sv;
+        check(setxattr("/app", label_name, other_label.data(), other_label.size(), 0) == 0,
+              "root must be able to replace an active executable label");
+        check(removexattr("/app", label_name) == 0,
+              "root must be able to remove an active executable label");
+        run_child(desktop_gid, "/app", "unprofiled");
+        check(setxattr("/app", label_name, original_label.data(), original_label.size(), 0) == 0,
+              "root must be able to restore an executable label");
+        check_unprivileged_label_change();
         run_child(desktop_gid, nullptr);
         run_child(61000, nullptr);  // The legacy profile GID must not grant access.
         run_child(desktop_gid, "/other");

@@ -90,7 +90,9 @@ setgid bits do not select the profile.
   parent's data label. A hard link shares the file's label, and moving or
   linking a file into a protected directory requires a matching label.
   Malformed or unreadable labels deny access. Use ext4, XFS, or Btrfs
-  directly, without stacked mounts over the data.
+  directly, without stacked mounts over the data. While active, Microvisor
+  permits `security.microvisor` changes only for processes with
+  `CAP_SYS_ADMIN` in the initial user namespace.
 - **Process and descriptor access:** `CONFIG_MICROVISOR_PTRACE` and
   `CONFIG_MICROVISOR_FD` are enabled by default. They restrict cross-profile
   tracing and the receipt or use of descriptors opened by the browser.
@@ -115,11 +117,11 @@ userspace/target/release/microvisor-rules > microvisor-labels.sh
 
 With no arguments the tool prints a shell script. `sudo microvisor-rules apply`
 validates the configuration and runs that script. Both paths require `find` and
-`setfattr` to apply labels. Apply them while Microvisor is inactive and browsers
-are stopped. Use trusted paths on local filesystems without nested mounts; the
-recursive commands label symlinks themselves and do not follow them. Applying
-stops at the first failure without rolling back earlier changes. Removing a
-YAML entry does not remove existing labels.
+`setfattr` to apply labels. Apply them as root with browsers stopped; root can
+change labels while Microvisor is active. Use trusted paths on local filesystems
+without nested mounts; the recursive commands label symlinks themselves and do
+not follow them. Applying stops at the first failure without rolling back
+earlier changes. Removing a YAML entry does not remove existing labels.
 
 This is the native LSM schema; it does not use the UUIDs or SELinux domain and
 role fields from the SELinux tool.
@@ -164,9 +166,10 @@ with Portage.
 
 ## Migrate or maintain a profile
 
-Stop the browser and boot without `microvisor` in the active LSM list before
-adding, changing, or removing labels. While active, Microvisor rejects manual
-label changes, including changes by root.
+Stop the browser before adding, changing, or removing labels. Root with
+`CAP_SYS_ADMIN` in the initial user namespace can change labels while Microvisor
+is active; other users cannot. For bulk relabeling, booting without `microvisor`
+in the active LSM list remains available.
 
 When migrating an existing profile, label **every existing inode**,
 including symlinks themselves, as well as the browser executable.

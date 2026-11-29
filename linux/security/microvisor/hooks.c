@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <linux/binfmts.h>
+#include <linux/capability.h>
 #include <linux/cred.h>
 #include <linux/fs.h>
 #include <linux/lsm_hooks.h>
@@ -171,14 +172,31 @@ static int check_removexattr(struct mnt_idmap *idmap, struct dentry *entry,
 			     const char *name)
 {
 	if (!strcmp(name, MV_XATTR))
-		return -EPERM;
+		return capable(CAP_SYS_ADMIN) ? 0 : -EPERM;
 	return check_dentry(entry);
 }
 
 static int check_setxattr(struct mnt_idmap *idmap, struct dentry *entry,
 			  const char *name, const void *value, size_t size, int flags)
 {
-	return check_removexattr(idmap, entry, name);
+	if (!strcmp(name, MV_XATTR))
+		return capable(CAP_SYS_ADMIN) ? 0 : -EPERM;
+	return check_dentry(entry);
+}
+
+static void store_label(struct dentry *entry, const char *name,
+			const void *value, size_t size, int flags)
+{
+	if (!strcmp(name, MV_XATTR))
+		WRITE_ONCE(*inode_label(d_backing_inode(entry)),
+			   value ? microvisor_decode(value, size) : INT_MIN);
+	(void)flags;
+}
+
+static void clear_label(struct dentry *entry, const char *name)
+{
+	if (!strcmp(name, MV_XATTR))
+		WRITE_ONCE(*inode_label(d_backing_inode(entry)), 0);
 }
 
 static int check_setacl(struct mnt_idmap *idmap, struct dentry *entry,
@@ -281,7 +299,9 @@ static struct security_hook_list hooks[] __ro_after_init = {
 	LSM_HOOK_INIT(inode_getxattr, check_getxattr),
 	LSM_HOOK_INIT(inode_listxattr, check_dentry),
 	LSM_HOOK_INIT(inode_setxattr, check_setxattr),
+	LSM_HOOK_INIT(inode_post_setxattr, store_label),
 	LSM_HOOK_INIT(inode_removexattr, check_removexattr),
+	LSM_HOOK_INIT(inode_post_removexattr, clear_label),
 	LSM_HOOK_INIT(inode_get_acl, check_removexattr),
 	LSM_HOOK_INIT(inode_remove_acl, check_removexattr),
 	LSM_HOOK_INIT(inode_set_acl, check_setacl),

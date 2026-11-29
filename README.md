@@ -32,9 +32,9 @@ direct file access; it does not revoke memory that a process already mapped.
 
 ## Protect a browser profile
 
-Use a fresh profile and stop all browser instances first. Set the labels while
-Microvisor is inactive. Replace `alice` with your desktop account and use the
-actual browser binary, not a shell launcher.
+Use a fresh profile and stop all browser instances first. Run the label
+commands as root; they work while Microvisor is active. Replace `alice` with
+your desktop account and use the actual browser binary, not a shell launcher.
 
 ```sh
 sudo install -d -m 0755 /var/lib/microvisor
@@ -43,8 +43,7 @@ sudo setfattr -n security.microvisor -v data:1 /var/lib/microvisor/chromium
 sudo setfattr -n security.microvisor -v exec:1 /usr/lib64/chromium-browser/chromium-browser
 ```
 
-Boot with Microvisor active and launch the browser with the protected directory
-as its profile:
+Launch the browser with the protected directory as its profile:
 
 ```sh
 /usr/lib64/chromium-browser/chromium-browser \
@@ -79,8 +78,8 @@ profiles:
       - /var/lib/microvisor/chromium
 ```
 
-Create the data directories first. Use unique positive IDs. Apply the labels
-while Microvisor is inactive and the browsers are stopped:
+Create the data directories first. Use unique positive IDs. Apply the labels as
+root with the browsers stopped:
 
 ```sh
 sudo microvisor-rules apply
@@ -90,10 +89,11 @@ To preview the commands, run `microvisor-rules` without arguments.
 
 ## Change or remove protection
 
-Microvisor rejects label changes while it is active, including changes by root.
-Stop the browser and boot the kernel without Microvisor in the active LSM list
-before relabeling. Label every existing file and folder in the profile,
-including symlinks themselves, as well as the browser executable.
+Stop the browser before changing or removing labels. Root can change labels
+while Microvisor is active; other users cannot. For bulk relabeling, you can
+also boot without Microvisor in the active LSM list. Label every existing file
+and folder in the profile, including symlinks themselves, as well as the
+browser executable.
 
 After restoring a backup, check that the labels are present. Package updates can
 replace the browser with an unlabeled copy, so verify it with `getfattr` after

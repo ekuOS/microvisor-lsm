@@ -21,7 +21,7 @@ sha256sum -c SHA256SUMS &&
 
 ## 保护 Chromium 配置文件
 
-1. 关闭 Chromium，在不启用 Microvisor 的情况下启动系统。创建一个由桌面用户拥有的新配置目录。
+1. 关闭 Chromium。创建一个由桌面用户拥有的新配置目录。
 2. 将下列示例保存到 `/etc/microvisor.yml`。替换为实际的配置目录和可信的、由 root 拥有的 Chromium 二进制文件路径，不要使用启动脚本的路径。
 
    ```yaml
@@ -39,6 +39,6 @@ sha256sum -c SHA256SUMS &&
    sudo microvisor-rules apply
    ```
 
-4. 启用 Microvisor 后重启系统，以桌面用户身份运行带有 `--user-data-dir=/var/lib/microvisor/chromium` 参数的 Chromium。Chromium 应当可以打开此配置目录，而在普通终端中尝试列出同一目录时应收到 `Permission denied`。
+4. 以桌面用户身份运行带有 `--user-data-dir=/var/lib/microvisor/chromium` 参数的 Chromium。Chromium 应当可以打开此配置目录，而在普通终端中尝试列出同一目录时应收到 `Permission denied`。
 
-更改或删除标签前，请关闭浏览器并在不启用 Microvisor 的情况下启动系统。浏览器更新可能替换可执行文件，请在更新后检查标签。
+更改或删除标签前，请关闭浏览器。Microvisor 启用期间，root 仍可更改标签，其他用户不能。浏览器更新可能替换可执行文件，请在更新后检查标签。

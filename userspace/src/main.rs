@@ -88,7 +88,7 @@ fn render(mut config: Config, mut output: impl Write) -> Result<(), Box<dyn Erro
     writeln!(output, "#!/bin/sh")?;
     writeln!(
         output,
-        "# Apply while Microvisor is inactive, with browsers stopped."
+        "# Apply as root with browsers stopped."
     )?;
     writeln!(output, "set -eu")?;
     for mut profile in config.profiles {

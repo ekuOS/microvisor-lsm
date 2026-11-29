@@ -21,7 +21,7 @@ The tool labels your files. Protection requires a Linux kernel with Microvisor e
 
 ## Protect a Chromium profile
 
-1. Close Chromium and boot with Microvisor inactive. Create a fresh profile directory owned by your desktop account.
+1. Close Chromium. Create a fresh profile directory owned by your desktop account.
 2. Save this example as `/etc/microvisor.yml`. Replace the paths with your profile directory and the trusted, root-owned Chromium binary, rather than a launcher script.
 
    ```yaml
@@ -39,6 +39,6 @@ The tool labels your files. Protection requires a Linux kernel with Microvisor e
    sudo microvisor-rules apply
    ```
 
-4. Reboot with Microvisor active. Launch Chromium with `--user-data-dir=/var/lib/microvisor/chromium` as your desktop user. Chromium should open the profile; listing the same directory from a normal terminal should return `Permission denied`.
+4. Launch Chromium with `--user-data-dir=/var/lib/microvisor/chromium` as your desktop user. Chromium should open the profile; listing the same directory from a normal terminal should return `Permission denied`.
 
-Stop the browser and boot with Microvisor inactive before changing or removing labels. Check the browser executable's label after package updates, which may replace the executable.
+Stop the browser before changing or removing labels. Root can change labels while Microvisor is active; other users cannot. Check the browser executable's label after package updates, which may replace the executable.
