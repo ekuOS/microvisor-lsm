@@ -1,0 +1,62 @@
+---
+title: 构建并集成到内核
+description: 从源码构建 Microvisor 并在 Linux 内核中启用。
+---
+
+本页面向开发者，说明如何从源码构建 Microvisor 并将其集成到 Linux 内核。如需安装已发布的用户空间工具，请参阅[从软件包仓库安装](/zh-CN/installation)。
+
+## 要求
+
+- Linux 7.3.6 源码树
+- Clang、LLVM 和 GNU make
+- 构建 `microvisor-rules` 用户空间工具所需的 Rust 和 Cargo
+
+Microvisor 的内核代码使用 C。内核 Rust 支持是可选的，此 LSM 不需要它。
+
+## 应用内核补丁
+
+补丁会将 Microvisor LSM 添加到内核源码树，并提供其 C 源码。在仓库根目录执行：
+
+```sh
+KERNEL=/path/to/linux-7.3.6
+patch -d "$KERNEL" -p1 < linux-7.3.6.patch
+cp -r linux/security/microvisor "$KERNEL/security/"
+```
+
+## 启用并构建 LSM
+
+```sh
+cd "$KERNEL"
+make LLVM=1 defconfig
+scripts/config -e SECURITY -e SECURITYFS -e SECURITY_MICROVISOR
+make LLVM=1 olddefconfig
+lsms=$(scripts/config -s LSM)
+scripts/config --set-str LSM "${lsms:+$lsms,}microvisor"
+make LLVM=1 olddefconfig
+make LLVM=1 -j"$(nproc)"
+```
+
+如果使用现有配置，请保留文件系统和驱动选项，并将 `microvisor` 追加到 LSM 列表。如果使用 `lsm=` 启动参数，也要在那里添加 `microvisor`。挂载 securityfs 并启动后，可以检查活动列表：
+
+```sh
+cat /sys/kernel/security/lsm
+```
+
+`CONFIG_MICROVISOR_PTRACE` 默认启用。`CONFIG_MICROVISOR_FD`（描述符限制）为 opt-in，默认禁用，以兼容 Wayland 等传递未标记描述符的 IPC。
+
+## 构建用户空间工具
+
+`microvisor-rules` 是用 Rust 编写的用户空间工具，读取 `/etc/microvisor.yml` 并输出或应用标签命令。
+
+```sh
+cargo build --locked --release --manifest-path userspace/Cargo.toml
+sudo install -Dm755 userspace/target/release/microvisor-rules /usr/local/bin/microvisor-rules
+```
+
+运行单元测试：
+
+```sh
+cargo test --locked --manifest-path userspace/Cargo.toml
+```
+
+内核运行时测试请参阅 `linux/tests/` 中的 VM 测试和 `.github/workflows/kernel.yml`。

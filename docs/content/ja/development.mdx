@@ -1,0 +1,62 @@
+---
+title: ビルドとカーネルへの組み込み
+description: ソースから Microvisor をビルドし、Linux カーネルで有効にします。
+---
+
+このページは開発者向けです。Microvisor をソースからビルドし、Linux カーネルに組み込む方法を説明します。リリース済みのユーザー空間ツールをインストールする場合は、[パッケージリポジトリからのインストール](/ja/installation)を参照してください。
+
+## 必要なもの
+
+- Linux 7.3.6 のソースツリー
+- Clang、LLVM、GNU make
+- `microvisor-rules` ユーザー空間ツールをビルドするための Rust と Cargo
+
+Microvisor のカーネルコードは C です。カーネルの Rust サポートは任意で、この LSM には必要ありません。
+
+## カーネルオーバーレイを適用する
+
+オーバーレイは Microvisor LSM をカーネルソースに追加し、C ソースを配置します。リポジトリのルートで実行します。
+
+```sh
+KERNEL=/path/to/linux-7.3.6
+patch -d "$KERNEL" -p1 < linux-7.3.6.patch
+cp -r linux/security/microvisor "$KERNEL/security/"
+```
+
+## LSM を有効にしてビルドする
+
+```sh
+cd "$KERNEL"
+make LLVM=1 defconfig
+scripts/config -e SECURITY -e SECURITYFS -e SECURITY_MICROVISOR
+make LLVM=1 olddefconfig
+lsms=$(scripts/config -s LSM)
+scripts/config --set-str LSM "${lsms:+$lsms,}microvisor"
+make LLVM=1 olddefconfig
+make LLVM=1 -j"$(nproc)"
+```
+
+既存の設定を使う場合は、ファイルシステムとドライバーの設定を残したまま、LSM 一覧に `microvisor` を追加してください。`lsm=` 起動パラメーターを使う場合も、そこに `microvisor` を追加します。securityfs をマウントして起動したら、有効な一覧を確認できます。
+
+```sh
+cat /sys/kernel/security/lsm
+```
+
+`CONFIG_MICROVISOR_PTRACE` は既定で有効です。`CONFIG_MICROVISOR_FD`（ディスクリプター制限）は opt-in で、Wayland など未ラベルの fd を渡す IPC との互換性のため既定では無効です。
+
+## ユーザー空間ツールをビルドする
+
+`microvisor-rules` は Rust 製のユーザー空間ツールです。`/etc/microvisor.yml` を読み、ラベルコマンドを出力または適用します。
+
+```sh
+cargo build --locked --release --manifest-path userspace/Cargo.toml
+sudo install -Dm755 userspace/target/release/microvisor-rules /usr/local/bin/microvisor-rules
+```
+
+ユニットテストは次のコマンドで実行します。
+
+```sh
+cargo test --locked --manifest-path userspace/Cargo.toml
+```
+
+カーネルの実行時テストは `linux/tests/` の VM テストと `.github/workflows/kernel.yml` を参照してください。

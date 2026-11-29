@@ -21,6 +21,7 @@ for (const locale of ["en", "ja", "zh-CN"]) {
   assert.ok(search.raw[locale], `Missing search index: ${locale}`);
   verifyPage(`${locale}/index.html`, locale, [...packages, `${locale}/installation`]);
   verifyPage(`${locale}/installation/index.html`, locale, repositories);
+  verifyPage(`${locale}/development/index.html`, locale, []);
 }
 
 function verifyPage(page, locale, links) {

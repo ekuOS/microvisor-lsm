@@ -1,0 +1,73 @@
+---
+title: Build and integrate the LSM
+description: Build Microvisor from source and enable it in a Linux kernel.
+---
+
+This page is for developers. It covers building Microvisor from source and
+integrating it into a Linux kernel. To install the released userspace tool
+instead, see [installation from a package repository](/en/installation).
+
+## Requirements
+
+- Linux 7.3.6 source tree
+- Clang, LLVM, and GNU make
+- Rust and Cargo to build the `microvisor-rules` userspace tool
+
+The Microvisor kernel code is C. Kernel Rust support is optional and is not
+required by this LSM.
+
+## Apply the kernel overlay
+
+The overlay adds the Microvisor LSM to the kernel source tree and supplies its
+C sources. From the repository root:
+
+```sh
+KERNEL=/path/to/linux-7.3.6
+patch -d "$KERNEL" -p1 < linux-7.3.6.patch
+cp -r linux/security/microvisor "$KERNEL/security/"
+```
+
+## Enable and build the LSM
+
+```sh
+cd "$KERNEL"
+make LLVM=1 defconfig
+scripts/config -e SECURITY -e SECURITYFS -e SECURITY_MICROVISOR
+make LLVM=1 olddefconfig
+lsms=$(scripts/config -s LSM)
+scripts/config --set-str LSM "${lsms:+$lsms,}microvisor"
+make LLVM=1 olddefconfig
+make LLVM=1 -j"$(nproc)"
+```
+
+For an existing configuration, keep its filesystem and driver options and
+append `microvisor` to the LSM list. If you use the `lsm=` boot parameter, add
+`microvisor` there too. After booting with securityfs mounted, verify the
+active list:
+
+```sh
+cat /sys/kernel/security/lsm
+```
+
+`CONFIG_MICROVISOR_PTRACE` is enabled by default. `CONFIG_MICROVISOR_FD`
+(descriptor blocking) is opt-in and disabled by default for compatibility with
+Wayland and other IPC that passes unlabeled descriptors.
+
+## Build the userspace tool
+
+The `microvisor-rules` generator is written in Rust and only runs in
+userspace. It reads `/etc/microvisor.yml` and emits or applies label commands.
+
+```sh
+cargo build --locked --release --manifest-path userspace/Cargo.toml
+sudo install -Dm755 userspace/target/release/microvisor-rules /usr/local/bin/microvisor-rules
+```
+
+Run its unit tests with:
+
+```sh
+cargo test --locked --manifest-path userspace/Cargo.toml
+```
+
+For the kernel runtime tests, see the VM test in `linux/tests/` and the kernel
+workflow in `.github/workflows/kernel.yml`.
