@@ -10,12 +10,9 @@
 #include <linux/xattr.h>
 #include <linux/magic.h>
 
-#define MV_XATTR XATTR_SECURITY_PREFIX "microvisor"
+#include "policy.h"
 
-extern int microvisor_decode(const u8 *value, size_t len);
-extern int microvisor_exec(u32 old, int label, bool trusted, bool safe_transition);
-extern int microvisor_access(u32 subject, int label, u32 target);
-extern int microvisor_insert(int directory, int incoming);
+#define MV_XATTR XATTR_SECURITY_PREFIX "microvisor"
 
 static struct lsm_blob_sizes blobs __ro_after_init = {
 	.lbs_cred = sizeof(u32),

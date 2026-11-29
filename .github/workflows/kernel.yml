@@ -23,10 +23,10 @@ jobs:
     steps:
       - name: Install kernel build dependencies
         run: |
-          dnf -y install bc binutils bindgen-cli bison cargo clang cpio curl \
+          dnf -y install bc binutils bison cargo clang cpio curl \
             diffutils elfutils-libelf-devel findutils flex git-core lld llvm \
             e2fsprogs glibc-static gzip libstdc++-static make openssl-devel patch perl-interpreter python3 \
-            qemu-system-x86-core rust rust-src tar xz
+            qemu-system-x86-core rust tar xz
 
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -46,34 +46,28 @@ jobs:
           tar -xJf linux.tar.xz
           kernel="linux-${KERNEL_VERSION}"
           patch --batch --forward -d "$kernel" -p1 < "linux-${KERNEL_VERSION}.patch"
-          cp linux/rust/kernel/lsm.rs "$kernel/rust/kernel/"
-          cp -r linux/security/{microvisor,rust-example} "$kernel/security/"
+          cp -r linux/security/microvisor "$kernel/security/"
 
-      - name: Enable both Rust LSMs without SELinux
+      - name: Enable Microvisor without SELinux
         working-directory: linux-${{ env.KERNEL_VERSION }}
         run: |
-          make LLVM=1 rustavailable
           make LLVM=1 defconfig
-          scripts/config -e SECURITY -e SECURITYFS -e PRINTK -e RUST \
-            -e SECURITY_RUST_EXAMPLE -e SECURITY_MICROVISOR -d SECURITY_SELINUX \
+          scripts/config -e SECURITY -e SECURITYFS -e PRINTK \
+            -e SECURITY_MICROVISOR -d SECURITY_SELINUX \
             -e EXT4_FS -e VIRTIO_PCI -e VIRTIO_BLK
           make LLVM=1 olddefconfig
           lsms=$(scripts/config -s LSM)
-          scripts/config --set-str LSM "${lsms:+$lsms,}microvisor,rust-example"
+          scripts/config --set-str LSM "${lsms:+$lsms,}microvisor"
           make LLVM=1 olddefconfig
-          grep -Fx CONFIG_RUST=y .config
-          grep -Fx CONFIG_SECURITY_RUST_EXAMPLE=y .config
           grep -Fx CONFIG_SECURITY_MICROVISOR=y .config
           grep -Fx '# CONFIG_SECURITY_SELINUX is not set' .config
-          grep -E '^CONFIG_LSM="(.*,)?microvisor,rust-example"$' .config
+          grep -E '^CONFIG_LSM="(.*,)?microvisor"$' .config
 
       - name: Build and verify the linked kernel
         working-directory: linux-${{ env.KERNEL_VERSION }}
         run: |
           make LLVM=1 -j"$(nproc)" bzImage
           llvm-nm --defined-only vmlinux > vmlinux.symbols
-          grep -E '[[:space:]]__lsm_rust_example$' vmlinux.symbols
-          grep -E '[[:space:]]rust_example_syslog$' vmlinux.symbols
           grep -E '[[:space:]]__lsm_microvisor$' vmlinux.symbols
 
       - name: Exercise data, ptrace and descriptor restrictions in a VM

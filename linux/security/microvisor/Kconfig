@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 config SECURITY_MICROVISOR
 	bool "Microvisor application data protection"
-	depends on SECURITY && RUST && MULTIUSER
+	depends on SECURITY && MULTIUSER
 	select EXT4_FS_SECURITY if EXT4_FS
 	help
 	  Use security.microvisor inode xattrs to label browser executables

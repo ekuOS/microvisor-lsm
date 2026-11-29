@@ -22,16 +22,15 @@ failure messages.
 # Developer notes
 
 Microvisor implements the core data protection of
-[Microvisor for SELinux](https://github.com/nexryai/microvisor) in Rust and runs
-without SELinux or a background service.
+[Microvisor for SELinux](https://github.com/nexryai/microvisor) in C and runs
+without SELinux or a background service. The userspace rules generator is
+written in Rust; the kernel does not use Rust.
 
 ## Repository layout
 
-- `linux/security/microvisor/` — the Microvisor LSM. The Rust policy lives in
-  `policy.rs`; `hooks.c` connects it to the kernel and handles credential and
+- `linux/security/microvisor/` — the Microvisor LSM. The C policy lives in
+  `policy.c`; `hooks.c` connects it to the kernel and handles credential and
   inode security storage.
-- `linux/security/rust-example/` — an independent Rust LSM that demonstrates
-  the Rust `syslog` hook.
 - `linux/tests/` — the C++ VM test executable and its `check.hpp` helpers.
 - `userspace/` — the optional `microvisor-rules` generator.
 - `packaging/` — the RPM spec, Gentoo ebuild, and container file used inline by
@@ -48,17 +47,15 @@ From the repository root, set `KERNEL` to the extracted source tree:
 ```sh
 KERNEL=/path/to/linux-7.3.6
 patch -d "$KERNEL" -p1 < linux-7.3.6.patch
-cp linux/rust/kernel/lsm.rs "$KERNEL/rust/kernel/"
-cp -r linux/security/microvisor linux/security/rust-example "$KERNEL/security/"
+cp -r linux/security/microvisor "$KERNEL/security/"
 cd "$KERNEL"
-make LLVM=1 rustavailable
 ```
 
 Start with an existing `.config`, or run `make LLVM=1 defconfig` to create
 one. Enable Microvisor and append it to the existing LSM list.
 
 ```sh
-scripts/config -e SECURITY -e SECURITYFS -e RUST -e SECURITY_MICROVISOR
+scripts/config -e SECURITY -e SECURITYFS -e SECURITY_MICROVISOR
 make LLVM=1 olddefconfig
 lsms=$(scripts/config -s LSM)
 scripts/config --set-str LSM "${lsms:+$lsms,}microvisor"
@@ -182,12 +179,11 @@ the labeled executable with an unlabeled one.
 
 ## Implementation and CI
 
-The Rust policy is in `linux/security/microvisor/policy.rs`; `hooks.c` connects
-it to the kernel and handles credential and inode security storage. Denials are
+The C policy is in `linux/security/microvisor/policy.c`; `hooks.c` connects it
+to the kernel and handles credential and inode security storage. Denials are
 logged with `pr_warn_ratelimited()` so `dmesg` shows the process, profile IDs,
 and inode without flooding the log. Like SELinux, Microvisor loads labels at
 inode instantiation and supplies persistent labels to the filesystem at inode
 creation. CI builds the kernel with SELinux disabled and boots an ext4 VM to
 test profile transitions, label inheritance, access restrictions, and denial
-logging. The independent `linux/security/rust-example/` LSM
-demonstrates the Rust `syslog` hook.
+logging.
