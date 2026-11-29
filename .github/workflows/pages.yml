@@ -48,45 +48,378 @@ jobs:
 
       - name: Test and package the static userspace tool
         run: |
+          set -euo pipefail
           rustup target add x86_64-unknown-linux-musl
           cargo test --locked --release --manifest-path userspace/Cargo.toml --target x86_64-unknown-linux-musl
-          bash packaging/package-userspace.sh docs/dist/downloads
+          cargo build --locked --release --manifest-path userspace/Cargo.toml --target x86_64-unknown-linux-musl
+          output=docs/dist/downloads
+          archive=microvisor-rules-linux-x86_64.tar.gz
+          package_id=$(cargo pkgid --locked --manifest-path userspace/Cargo.toml)
+          staging=$(mktemp -d)
+          trap 'rm -rf -- "$staging"' EXIT
+          install -m 0755 userspace/target/x86_64-unknown-linux-musl/release/microvisor-rules "$staging/microvisor-rules"
+          printf '%s\n' "${package_id##*[#@]}" > "$staging/VERSION"
+          mkdir -p -- "$output"
+          tar --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$staging" \
+              -cf - microvisor-rules VERSION | gzip -n > "$output/$archive"
+          (
+              cd -- "$output"
+              sha256sum "$archive" > SHA256SUMS
+              sha256sum -c SHA256SUMS
+          )
+          mkdir "$staging/unpacked"
+          tar -xzf "$output/$archive" -C "$staging/unpacked"
+          binary="$staging/unpacked/microvisor-rules"
+          if LC_ALL=C readelf -l -d "$binary" | grep -Eq '\bINTERP\b|\(NEEDED\)'; then
+              printf 'Published executable must be statically linked\n' >&2
+              exit 1
+          fi
+          status=0
+          usage=$("$binary" --help 2>&1) || status=$?
+          if [[ $status != 1 || $usage != 'usage: microvisor-rules [apply] (reads /etc/microvisor.yml)' ]]; then
+              printf 'Unexpected output from packaged executable (status %s): %s\n' "$status" "$usage" >&2
+              exit 1
+          fi
 
       - name: Build APT, DNF and pacman packages
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y apt-utils rpm createrepo-c libarchive-tools pacman-package-manager zstd
-          bash packaging/native-repositories.sh build docs/dist
+          site=$PWD/docs/dist
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+
+          mkdir "$work/payload"
+          tar -xzf "$site/downloads/microvisor-rules-linux-x86_64.tar.gz" -C "$work/payload"
+          version=$(<"$work/payload/VERSION")
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              printf 'Expected a release version (major.minor.patch), got: %s\n' "$version" >&2
+              exit 1
+          fi
+          binary="$work/payload/microvisor-rules"
+          for repo in apt dnf pacman; do
+              if [[ -e "$site/$repo" ]]; then
+                  printf 'Repository already exists: %s/%s\n' "$site" "$repo" >&2
+                  exit 1
+              fi
+          done
+          mkdir -p "$work/repos/apt" "$work/repos/dnf" "$work/repos/pacman/x86_64"
+
+          deb="$work/repos/apt/microvisor-rules_${version}-1_amd64.deb"
+          install -Dm755 "$binary" "$work/deb/usr/bin/microvisor-rules"
+          mkdir "$work/deb/DEBIAN"
+          {
+              printf '%s\n' 'Package: microvisor-rules'
+              printf 'Version: %s-1\n' "$version"
+              printf '%s\n' 'Architecture: amd64' 'Maintainer: ekuOS <kernel@ekuos.github.io>'
+              printf '%s\n' 'Section: utils' 'Priority: optional' 'Depends: attr, findutils'
+              printf '%s\n' 'Description: Configure browser profile labels for Microvisor'
+              printf '%s\n' ' Apply Microvisor labels from /etc/microvisor.yml or print the commands to apply them.'
+          } > "$work/deb/DEBIAN/control"
+          dpkg-deb --root-owner-group --build "$work/deb" "$deb"
+
+          rpmbuild --define "_topdir $work/rpmbuild" \
+              --define "_sourcedir $work/payload" \
+              --define "_rpmdir $work/repos/dnf" \
+              --define "package_version $version" -bb "$PWD/packaging/microvisor-rules.spec"
+          rpm="$work/repos/dnf/x86_64/microvisor-rules-$version-1.x86_64.rpm"
+
+          arch="$work/repos/pacman/x86_64/microvisor-rules-$version-1-x86_64.pkg.tar.zst"
+          install -Dm755 "$binary" "$work/arch/usr/bin/microvisor-rules"
+          {
+              printf 'pkgname = %s\n' microvisor-rules
+              printf 'pkgbase = %s\n' microvisor-rules
+              printf 'pkgver = %s-1\n' "$version"
+              printf '%s\n' 'pkgdesc = Configure browser profile labels for Microvisor'
+              printf '%s\n' 'url = https://github.com/ekuOS/microvisor-lsm'
+              printf 'builddate = %s\n' "$(date +%s)"
+              printf '%s\n' 'packager = ekuOS'
+              printf 'size = %s\n' "$(stat -c %s "$binary")"
+              printf '%s\n' 'arch = x86_64' 'license = Unspecified'
+              printf '%s\n' 'depend = attr' 'depend = findutils'
+          } > "$work/arch/.PKGINFO"
+          bsdtar --format=mtree --options='!all,type,uid,gid,mode,time,size,sha256,link' \
+              --uid 0 --gid 0 -czf "$work/arch/.MTREE" -C "$work/arch" .PKGINFO usr
+          tar --zstd --owner=0 --group=0 -cf "$arch" -C "$work/arch" .PKGINFO .MTREE usr
+          mkdir "$work/pacman-db"
+          pacman --config /dev/null --dbpath "$work/pacman-db" -Qip "$arch"
+
+          payload=usr/bin/microvisor-rules
+          dpkg-deb -x "$deb" "$work/check-deb"
+          cmp "$binary" "$work/check-deb/$payload"
+          rpm2cpio "$rpm" | bsdtar -xOf - "./$payload" | cmp "$binary" -
+          bsdtar -xOf "$arch" "$payload" | cmp "$binary" -
+          mv "$work/repos/apt" "$work/repos/dnf" "$work/repos/pacman" "$site/"
 
       - name: Build Gentoo GPKGs
+        env:
+          GENTOO_BUILD_SCRIPT: |
+            set -euo pipefail
+            host="/site/gentoo/amd64/23.0/$flavor/systemd"
+            overlay=/var/db/repos/ekuos-microvisor
+            profile=default/linux/amd64/23.0
+            if [[ $flavor == llvm ]]; then
+                profile+=/llvm
+            fi
+            profile+=/systemd
+            [[ $(readlink -f /etc/portage/make.profile) == "/var/db/repos/gentoo/profiles/$profile" ]]
+            archive=/site/downloads/microvisor-rules-linux-x86_64.tar.gz
+            version=$(tar -xOzf "$archive" VERSION)
+            [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            category=app-admin
+            name=microvisor-rules
+            cpv="$category/$name-$version"
+            atom="=$cpv"
+            ebuild="$overlay/$category/$name/$name-$version.ebuild"
+            distfile="$name-$version-linux-x86_64.tar.gz"
+            mkdir -p /etc/portage/repos.conf
+            printf '%s\n' '[ekuos-microvisor]' "location = $overlay" 'auto-sync = no' > /etc/portage/repos.conf/ekuos-microvisor.conf
+            printf '%s ~amd64\n' "$atom" >> /etc/portage/package.accept_keywords/ekuos-microvisor
+            mkdir -p "$overlay/metadata" "$overlay/profiles" "$overlay/$category/$name" /site/gentoo/distfiles
+            printf '%s\n' ekuos-microvisor > "$overlay/profiles/repo_name"
+            printf '%s\n' "$category" > "$overlay/profiles/categories"
+            printf '%s\n' 'masters = gentoo' 'thin-manifests = true' 'sign-manifests = false' > "$overlay/metadata/layout.conf"
+            install -m644 /packaging/gentoo/microvisor-rules.ebuild "$ebuild"
+            install -m644 "$archive" "/site/gentoo/distfiles/$distfile"
+            export DISTDIR=/site/gentoo/distfiles PKGDIR="$host" BINPKG_FORMAT=gpkg
+            export FEATURES='-getbinpkg -binpkg-signing -binpkg-request-signature -ipc-sandbox -network-sandbox -pid-sandbox'
+            ebuild "$ebuild" manifest
+            emerge --jobs=1 --nodeps --buildpkgonly "$atom"
+            tar --owner=0 --group=0 -czf "$host/overlay.tar.gz" -C "$overlay" .
+            chmod -R a+rX "$host"
         run: |
+          set -euo pipefail
           for flavor in multilib llvm; do
-            stage3=amd64-systemd-20261116
-            if [[ $flavor == llvm ]]; then stage3=amd64-llvm-systemd-20261116; fi
-            docker build --build-arg "GENTOO_STAGE3=$stage3" -f packaging/gentoo/Containerfile \
-              -t "microvisor-gentoo:$flavor" packaging/gentoo
-            docker run --rm --network=none \
-              -v "$PWD/packaging:/packaging:ro" -v "$PWD/docs/dist:/site" \
-              "microvisor-gentoo:$flavor" bash /packaging/gentoo/binhost.sh build "$flavor"
+              stage3=amd64-systemd-20261116
+              if [[ $flavor == llvm ]]; then stage3=amd64-llvm-systemd-20261116; fi
+              docker build --build-arg "GENTOO_STAGE3=$stage3" -f packaging/gentoo/Containerfile \
+                  -t "microvisor-gentoo:$flavor" packaging/gentoo
+              docker run --rm --network=none \
+                  -e GENTOO_BUILD_SCRIPT -e flavor="$flavor" \
+                  -v "$PWD/packaging:/packaging:ro" -v "$PWD/docs/dist:/site" \
+                  "microvisor-gentoo:$flavor" bash -c "$GENTOO_BUILD_SCRIPT"
           done
 
-      - name: Sign and verify the package repositories
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish)
+      - name: Sign and verify package repositories
         env:
           BINHOST_GPG_PRIVATE_KEY: ${{ secrets.BINHOST_GPG_PRIVATE_KEY }}
           BINHOST_GPG_PASSPHRASE: ${{ secrets.BINHOST_GPG_PASSPHRASE }}
-        run: bash packaging/sign-repositories.sh
-
-      - name: Verify repository signing with a temporary test key
-        if: github.ref != 'refs/heads/main' || (github.event_name != 'push' && !inputs.publish)
+          GENTOO_SIGN_SCRIPT: |
+            set -euo pipefail
+            host="/site/gentoo/amd64/23.0/$flavor/systemd"
+            overlay=/var/db/repos/ekuos-microvisor
+            version=$(tar -xOzf /site/downloads/microvisor-rules-linux-x86_64.tar.gz VERSION)
+            [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            category=app-admin
+            name=microvisor-rules
+            cpv="$category/$name-$version"
+            work=$(mktemp -d)
+            server=
+            cleanup() {
+                if [[ -n $server ]]; then kill "$server"; fi
+                gpgconf --homedir "$work/gnupg" --kill all 2>/dev/null || true
+                rm -rf -- "$work"
+            }
+            trap cleanup EXIT
+            chmod 755 "$work"
+            mkdir -p /run/lock
+            init_signing_key() {
+                local passphrase=${BINHOST_GPG_PASSPHRASE:-}
+                local -a fingerprints
+                if [[ -z ${BINHOST_GPG_PRIVATE_KEY:-} || $passphrase == *$'\n'* || $passphrase == *$'\r'* ]]; then
+                    printf 'Set BINHOST_GPG_PRIVATE_KEY and, if needed, a single-line BINHOST_GPG_PASSPHRASE\n' >&2
+                    return 1
+                fi
+                export GNUPGHOME="$1"
+                install -d -m 0700 "$GNUPGHOME"
+                (
+                    umask 077
+                    printf '%s\n' 'batch' 'pinentry-mode loopback' > "$GNUPGHOME/gpg.conf"
+                    if [[ -n $passphrase ]]; then
+                        printf '%s\n' "$passphrase" > "$GNUPGHOME/passphrase"
+                        printf 'passphrase-file %s\n' "$GNUPGHOME/passphrase" >> "$GNUPGHOME/gpg.conf"
+                    fi
+                )
+                export -n BINHOST_GPG_PRIVATE_KEY BINHOST_GPG_PASSPHRASE
+                printf '%s\n' "$BINHOST_GPG_PRIVATE_KEY" | gpg --import
+                unset BINHOST_GPG_PRIVATE_KEY BINHOST_GPG_PASSPHRASE
+                local listing
+                listing=$(gpg --with-colons --list-secret-keys |
+                    awk -F: '$1 == "sec" { primary = 1 } $1 == "fpr" && primary { print $10; primary = 0 }')
+                mapfile -t fingerprints <<< "$listing"
+                if [[ ${#fingerprints[@]} != 1 || -z ${fingerprints[0]} ]]; then
+                    printf 'Expected exactly one secret signing key\n' >&2
+                    return 1
+                fi
+                signing_fingerprint=${fingerprints[0]}
+            }
+            init_signing_key "$work/gnupg"
+            fingerprint=$signing_fingerprint
+            mkdir -m700 "$work/verify"
+            gpg --homedir "$work/verify" --batch --import /site/signing-key.asc
+            printf '%s:6:\n' "$fingerprint" | gpg --homedir "$work/verify" --batch --import-ownertrust
+            gpg --homedir "$work/verify" --batch --check-trustdb
+            chmod -R a+rX "$work/verify"
+            chmod 755 "$work/verify"
+            export PKGDIR="$host" BINPKG_FORMAT=gpkg
+            export FEATURES='binpkg-request-signature compress-index -ipc-sandbox -network-sandbox -pid-sandbox'
+            export BINPKG_GPG_SIGNING_GPG_HOME="$GNUPGHOME" BINPKG_GPG_SIGNING_KEY="$fingerprint"
+            export BINPKG_GPG_VERIFY_GPG_HOME="$work/verify"
+            shopt -s nullglob
+            packages=("$host/app-admin/microvisor-rules/"*.gpkg.tar)
+            [[ ${#packages[@]} == 1 ]]
+            gpkg-sign --allow-unsigned "${packages[0]}"
+            rm -f -- "$host/Packages" "$host/Packages.gz"
+            emaint binhost --fix
+            emaint binhost --check
+            grep -Fx "CPV: $cpv" "$host/Packages"
+            grep -Fx 'REPO: ekuos-microvisor' "$host/Packages"
+            package=${packages[0]#"$host/"}
+            (
+                cd "$host"
+                sha256sum Packages Packages.gz overlay.tar.gz "$package" > SHA256SUMS
+                gpg --local-user "$fingerprint" --armor --detach-sign SHA256SUMS
+                gpgv --keyring /site/signing-key.gpg SHA256SUMS.asc SHA256SUMS
+                sha256sum --check SHA256SUMS
+            )
+            mkdir -p "$overlay"
+            tar -xzf "$host/overlay.tar.gz" -C "$overlay"
+            mkdir -p /etc/portage/repos.conf
+            printf '%s\n' '[ekuos-microvisor]' "location = $overlay" 'auto-sync = no' > /etc/portage/repos.conf/ekuos-microvisor.conf
+            rm -f -- /etc/portage/binrepos.conf/gentoo.conf
+            printf '%s\n' '[ekuos-microvisor]' 'priority = 9999' "sync-uri = http://127.0.0.1:8000/gentoo/amd64/23.0/$flavor/systemd/" 'verify-signature = true' > /etc/portage/binrepos.conf/ekuos-microvisor.conf
+            printf '%s\n' 'app-admin/microvisor-rules::ekuos-microvisor ~amd64' > /etc/portage/package.accept_keywords/ekuos-microvisor
+            python -m http.server --bind 127.0.0.1 --directory /site >/tmp/http.log 2>&1 &
+            server=$!
+            emerge --getbinpkgonly --nodeps --oneshot "=$cpv"
+            tar -xOzf /site/downloads/microvisor-rules-linux-x86_64.tar.gz microvisor-rules | cmp - /usr/bin/microvisor-rules
+            chmod -R a+rX "$host"
         run: |
-          key_home=$(mktemp -d)
-          trap 'gpgconf --homedir "$key_home" --kill all; rm -rf -- "$key_home"' EXIT
-          gpg --homedir "$key_home" --batch --pinentry-mode loopback --passphrase '' \
-            --quick-generate-key 'Microvisor CI <ci@example.invalid>' rsa2048 sign 1d
-          BINHOST_GPG_PRIVATE_KEY=$(gpg --homedir "$key_home" --batch --armor --export-secret-keys)
-          export BINHOST_GPG_PRIVATE_KEY
-          bash packaging/sign-repositories.sh
+          set -euo pipefail
+          publish=false
+          if [[ $GITHUB_REF == refs/heads/main ]]; then
+              if [[ $GITHUB_EVENT_NAME == push || '${{ inputs.publish }}' == true ]]; then
+                  publish=true
+              fi
+          fi
+          work=$(mktemp -d)
+          key_home=
+          cleanup() {
+              gpgconf --homedir "$work/gnupg" --kill all 2>/dev/null || true
+              if [[ -n $key_home ]]; then
+                  gpgconf --homedir "$key_home" --kill all 2>/dev/null || true
+                  rm -rf -- "$key_home"
+              fi
+              rm -rf -- "$work"
+          }
+          trap cleanup EXIT
+          if [[ -z ${BINHOST_GPG_PRIVATE_KEY:-} ]]; then
+              if [[ $publish == true ]]; then
+                  printf '::error::BINHOST_GPG_PRIVATE_KEY is required for publishing\n' >&2
+                  exit 1
+              fi
+              key_home=$(mktemp -d)
+              gpg --homedir "$key_home" --batch --pinentry-mode loopback --passphrase '' \
+                  --quick-generate-key 'Microvisor CI <ci@example.invalid>' rsa2048 sign 1d
+              BINHOST_GPG_PRIVATE_KEY=$(gpg --homedir "$key_home" --batch --armor --export-secret-keys)
+              BINHOST_GPG_PASSPHRASE=
+              export BINHOST_GPG_PRIVATE_KEY BINHOST_GPG_PASSPHRASE
+          fi
+          init_signing_key() {
+              local passphrase=${BINHOST_GPG_PASSPHRASE:-}
+              local -a fingerprints
+              if [[ -z ${BINHOST_GPG_PRIVATE_KEY:-} || $passphrase == *$'\n'* || $passphrase == *$'\r'* ]]; then
+                  printf 'Set BINHOST_GPG_PRIVATE_KEY and, if needed, a single-line BINHOST_GPG_PASSPHRASE\n' >&2
+                  return 1
+              fi
+              export GNUPGHOME="$1"
+              install -d -m 0700 "$GNUPGHOME"
+              (
+                  umask 077
+                  printf '%s\n' 'batch' 'pinentry-mode loopback' > "$GNUPGHOME/gpg.conf"
+                  if [[ -n $passphrase ]]; then
+                      printf '%s\n' "$passphrase" > "$GNUPGHOME/passphrase"
+                      printf 'passphrase-file %s\n' "$GNUPGHOME/passphrase" >> "$GNUPGHOME/gpg.conf"
+                  fi
+              )
+              export -n BINHOST_GPG_PRIVATE_KEY BINHOST_GPG_PASSPHRASE
+              printf '%s\n' "$BINHOST_GPG_PRIVATE_KEY" | gpg --import
+              unset BINHOST_GPG_PRIVATE_KEY BINHOST_GPG_PASSPHRASE
+              local listing
+              listing=$(gpg --with-colons --list-secret-keys |
+                  awk -F: '$1 == "sec" { primary = 1 } $1 == "fpr" && primary { print $10; primary = 0 }')
+              mapfile -t fingerprints <<< "$listing"
+              if [[ ${#fingerprints[@]} != 1 || -z ${fingerprints[0]} ]]; then
+                  printf 'Expected exactly one secret signing key\n' >&2
+                  return 1
+              fi
+              signing_fingerprint=${fingerprints[0]}
+          }
+          private_key=$BINHOST_GPG_PRIVATE_KEY
+          private_passphrase=${BINHOST_GPG_PASSPHRASE:-}
+          init_signing_key "$work/gnupg"
+          fingerprint=$signing_fingerprint
+          site=$PWD/docs/dist
+          gpg --output "$site/signing-key.gpg" --export "$fingerprint"
+          gpg --armor --output "$site/signing-key.asc" --export "$fingerprint"
+
+          (
+              cd "$site/apt"
+              apt-ftparchive packages . > Packages
+              apt-ftparchive -o APT::FTPArchive::Release::Origin=ekuOS \
+                  -o APT::FTPArchive::Release::Architectures=amd64 release . > "$work/Release"
+              mv "$work/Release" Release
+              gpg --local-user "$fingerprint" --output InRelease --clearsign Release
+              gpg --local-user "$fingerprint" --armor --output Release.gpg --detach-sign Release
+              gpgv --keyring "$site/signing-key.gpg" InRelease
+              gpgv --keyring "$site/signing-key.gpg" Release.gpg Release
+          )
+
+          shopt -s nullglob
+          rpm=("$site/dnf/x86_64/"*.rpm)
+          arch=("$site/pacman/x86_64/"*.pkg.tar.zst)
+          if [[ ${#rpm[@]} != 1 || ${#arch[@]} != 1 ]]; then
+              printf 'Expected one RPM and one pacman package\n' >&2
+              exit 1
+          fi
+          mkdir "$work/rpmdb"
+          rpm --dbpath "$work/rpmdb" --import "$site/signing-key.asc"
+          rpmsign --define "_gpg_name $fingerprint" --define "_gpg_path $GNUPGHOME" \
+              --define '__gpg /usr/bin/gpg' --define '_gpg_digest_algo sha256' --addsign "${rpm[0]}"
+          signature=$(rpmkeys --dbpath "$work/rpmdb" --checksig "${rpm[0]}")
+          if [[ $signature != *'signatures OK' ]]; then
+              printf 'RPM signature missing: %s\n' "$signature" >&2
+              exit 1
+          fi
+          createrepo_c "$site/dnf"
+          index="$site/dnf/repodata/repomd.xml"
+          gpg --local-user "$fingerprint" --armor --detach-sign "$index"
+          gpgv --keyring "$site/signing-key.gpg" "$index.asc" "$index"
+
+          (
+              cd "$site/pacman/x86_64"
+              gpg --local-user "$fingerprint" --detach-sign "${arch[0]}"
+              gpgv --keyring "$site/signing-key.gpg" "${arch[0]}.sig" "${arch[0]}"
+              repo-add ekuos-microvisor.db.tar.gz "${arch[0]##*/}"
+              for index in ekuos-microvisor.db ekuos-microvisor.files; do
+                  # Pages artifacts cannot contain symlinks.
+                  rm -- "$index"
+                  mv -- "$index.tar.gz" "$index"
+                  gpg --local-user "$fingerprint" --detach-sign "$index"
+                  gpgv --keyring "$site/signing-key.gpg" "$index.sig" "$index"
+              done
+          )
+
+          for flavor in multilib llvm; do
+              docker run --rm --network=none \
+                  -e GENTOO_SIGN_SCRIPT \
+                  -e BINHOST_GPG_PRIVATE_KEY="$private_key" \
+                  -e BINHOST_GPG_PASSPHRASE="$private_passphrase" \
+                  -e flavor="$flavor" \
+                  -v "$PWD/packaging:/packaging:ro" -v "$PWD/docs/dist:/site" \
+                  "microvisor-gentoo:$flavor" bash -c "$GENTOO_SIGN_SCRIPT"
+          done
 
       - name: Verify the assembled site and download links
         run: pnpm --dir docs verify

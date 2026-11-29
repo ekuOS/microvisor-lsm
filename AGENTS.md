@@ -8,6 +8,9 @@ pushing your working branch. Monitor the pushed commit's CI run until it
 finishes. If it fails, inspect the logs, fix the issue, push again, and verify
 the new run.
 
+Keep shell commands inline in `.github/workflows/pages.yml`; do not add
+standalone shell scripts to the repository.
+
 Use Clang and LLVM for kernel builds (`make LLVM=1`) and compile and link
 the VM tests with `clang++ -fuse-ld=lld`.
 
@@ -31,6 +34,8 @@ without SELinux or a background service.
   the Rust `syslog` hook.
 - `linux/tests/` — the C++ VM test executable and its `check.hpp` helpers.
 - `userspace/` — the optional `microvisor-rules` generator.
+- `packaging/` — the RPM spec, Gentoo ebuild, and container file used inline by
+  the Pages workflow.
 - `linux-7.3.6.patch` — overlay for the Linux source tree.
 - `.github/workflows/kernel.yml` — CI build and VM test run.
 
@@ -134,9 +139,8 @@ key) and, for a protected key, `BINHOST_GPG_PASSPHRASE` available to this
 repository as Actions secrets. They can be shared with the kernel binhost
 through organization secrets. Keep the signing identity stable for upgrades.
 
-Run the same checks locally with Node.js 24, pnpm 10.33.0, the Rust musl target,
-and the native packaging tools listed in the workflow. Set the signing
-variables in the environment to use a disposable test key:
+Run the documentation and userspace checks locally with Node.js 24, pnpm
+10.33.0, and the Rust musl target:
 
 ```sh
 export DOCS_SITE_URL=https://ekuos.github.io DOCS_BASE_PATH=/microvisor-lsm
@@ -145,16 +149,18 @@ pnpm --dir docs types:check
 pnpm --dir docs build
 rustup target add x86_64-unknown-linux-musl
 cargo test --locked --release --manifest-path userspace/Cargo.toml --target x86_64-unknown-linux-musl
-bash packaging/package-userspace.sh docs/dist/downloads
-bash packaging/native-repositories.sh build docs/dist
-bash packaging/sign-repositories.sh
 pnpm --dir docs verify
 ```
 
-Before signing locally, run the workflow's **Build Gentoo GPKGs** commands
-to create both profile containers and their packages. Each Gentoo signing job
-uses a fresh container, rebuilds the Portage index, and verifies installation
-from the signed binhost with Portage.
+The APT, DNF, pacman, and Gentoo binhost commands live in the workflow's
+**Build APT, DNF and pacman packages**, **Build Gentoo GPKGs**, and
+**Sign and verify package repositories** steps. Run those steps locally with
+the packaging tools they install. The signing step needs
+`BINHOST_GPG_PRIVATE_KEY` and, for a protected key, `BINHOST_GPG_PASSPHRASE`
+in the environment; without them it uses a disposable test key outside
+publishing runs. Each Gentoo signing invocation uses a fresh container,
+rebuilds the Portage index, and verifies installation from the signed binhost
+with Portage.
 
 ## Migrate or maintain a profile
 
