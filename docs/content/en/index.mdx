@@ -5,21 +5,20 @@ description: Protect your browser profile from other programs on Linux.
 
 Microvisor blocks other programs from directly opening protected browser files, such as cookies and history, even if those programs run under your account. Code running inside the browser, including extensions, still has access. Processes started by the browser inherit its profile, including helper processes and their descendants, so only mark trusted executables.
 
-## Install the rules tool
+## Install from a package repository
 
-For Debian, Ubuntu, Fedora, Arch Linux, or Gentoo, see the [signed package repositories](/en/installation).
+Microvisor provides signed package repositories for x86-64 Linux:
 
-Download [`microvisor-rules` for x86-64 Linux](/downloads/microvisor-rules-linux-x86_64.tar.gz) and its [SHA-256 checksum](/downloads/SHA256SUMS) into the same directory.
+- Debian and Ubuntu (APT)
+- Fedora (DNF)
+- Arch Linux (pacman)
+- Gentoo (Portage)
 
-```sh
-sha256sum -c SHA256SUMS &&
-  tar -xzf microvisor-rules-linux-x86_64.tar.gz &&
-  sudo install -Dm755 microvisor-rules /usr/local/bin/microvisor-rules
-```
-
-The tool labels your files. Protection requires a Linux kernel with Microvisor enabled and a profile on local ext4, XFS, or Btrfs. Install `find` and `setfattr` (usually from the `findutils` and `attr` packages).
+Follow [install from a package repository](/en/installation) to verify the signing key, configure your package manager, and install `microvisor-rules`.
 
 ## Protect a Chromium profile
+
+Protection requires a Linux kernel with Microvisor enabled and a profile on a local ext4, XFS, or Btrfs filesystem.
 
 1. Close Chromium. Create a fresh profile directory owned by your desktop account.
 2. Save this example as `/etc/microvisor.yml`. Replace the paths with your profile directory and the trusted, root-owned Chromium binary, rather than a launcher script.
@@ -42,3 +41,15 @@ The tool labels your files. Protection requires a Linux kernel with Microvisor e
 4. Launch Chromium with `--user-data-dir=/var/lib/microvisor/chromium` as your desktop user. Chromium should open the profile; listing the same directory from a normal terminal should return `Permission denied`.
 
 Stop the browser before changing or removing labels. Root can change labels while Microvisor is active; other users cannot. Check the browser executable's label after package updates, which may replace the executable. Denied access is recorded in the kernel log; inspect it with `dmesg`.
+
+## Install from the tarball
+
+If a package repository is not available, download [`microvisor-rules` for x86-64 Linux](/downloads/microvisor-rules-linux-x86_64.tar.gz) and its [SHA-256 checksum](/downloads/SHA256SUMS) into the same directory.
+
+```sh
+sha256sum -c SHA256SUMS &&
+  tar -xzf microvisor-rules-linux-x86_64.tar.gz &&
+  sudo install -Dm755 microvisor-rules /usr/local/bin/microvisor-rules
+```
+
+The rules tool requires `find` and `setfattr`, usually provided by the `findutils` and `attr` packages.

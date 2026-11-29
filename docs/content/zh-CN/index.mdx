@@ -5,21 +5,20 @@ description: 在 Linux 上保护浏览器配置文件，防止其他程序访问
 
 Microvisor 阻止其他程序直接访问受保护的浏览器文件，例如 Cookie 和浏览历史，即使这些程序以同一用户运行。浏览器内部运行的代码（包括扩展）仍然可以访问这些文件。浏览器启动的进程（包括辅助进程及其后代）会继承同一配置文件，因此请只标记可信的可执行文件。
 
-## 安装规则生成工具
+## 从软件包仓库安装
 
-在 Debian、Ubuntu、Fedora、Arch Linux 或 Gentoo 上，可以使用[已签名的软件包仓库](/zh-CN/installation)。
+Microvisor 为 x86-64 Linux 提供已签名的软件包仓库：
 
-将 [x86-64 Linux 版 `microvisor-rules`](/downloads/microvisor-rules-linux-x86_64.tar.gz) 和 [SHA-256 校验文件](/downloads/SHA256SUMS) 下载到同一目录。
+- Debian 和 Ubuntu（APT）
+- Fedora（DNF）
+- Arch Linux（pacman）
+- Gentoo（Portage）
 
-```sh
-sha256sum -c SHA256SUMS &&
-  tar -xzf microvisor-rules-linux-x86_64.tar.gz &&
-  sudo install -Dm755 microvisor-rules /usr/local/bin/microvisor-rules
-```
-
-该工具用于设置文件标签。启用保护需要支持并启用了 Microvisor 的 Linux 内核，以及本地 ext4、XFS 或 Btrfs 文件系统上的浏览器配置目录。还需要安装 `find` 和 `setfattr`（通常由 `findutils` 和 `attr` 软件包提供）。
+请按照[从软件包仓库安装](/zh-CN/installation)的说明验证签名密钥、配置软件包管理器并安装 `microvisor-rules`。
 
 ## 保护 Chromium 配置文件
+
+启用保护需要支持并启用了 Microvisor 的 Linux 内核，以及本地 ext4、XFS 或 Btrfs 文件系统上的配置目录。
 
 1. 关闭 Chromium。创建一个由桌面用户拥有的新配置目录。
 2. 将下列示例保存到 `/etc/microvisor.yml`。替换为实际的配置目录和可信的、由 root 拥有的 Chromium 二进制文件路径，不要使用启动脚本的路径。
@@ -42,3 +41,15 @@ sha256sum -c SHA256SUMS &&
 4. 以桌面用户身份运行带有 `--user-data-dir=/var/lib/microvisor/chromium` 参数的 Chromium。Chromium 应当可以打开此配置目录，而在普通终端中尝试列出同一目录时应收到 `Permission denied`。
 
 更改或删除标签前，请关闭浏览器。Microvisor 启用期间，root 仍可更改标签，其他用户不能。浏览器更新可能替换可执行文件，请在更新后检查标签。被拒绝的访问会记录到内核日志中，可用 `dmesg` 查看。
+
+## 从 tarball 安装
+
+如果无法使用软件包仓库，请将 [x86-64 Linux 版 `microvisor-rules`](/downloads/microvisor-rules-linux-x86_64.tar.gz) 和 [SHA-256 校验文件](/downloads/SHA256SUMS) 下载到同一目录。
+
+```sh
+sha256sum -c SHA256SUMS &&
+  tar -xzf microvisor-rules-linux-x86_64.tar.gz &&
+  sudo install -Dm755 microvisor-rules /usr/local/bin/microvisor-rules
+```
+
+规则生成工具需要 `find` 和 `setfattr`（通常由 `findutils` 和 `attr` 软件包提供）。

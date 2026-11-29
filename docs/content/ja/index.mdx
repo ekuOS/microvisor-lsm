@@ -5,21 +5,20 @@ description: Linux でブラウザーのプロファイルをほかのプログ�
 
 Microvisor は、Cookie や閲覧履歴など、保護されたブラウザーファイルへの直接アクセスを制限します。同じユーザーで動くほかのプログラムからも保護されます。拡張機能など、ブラウザー内で動くコードは引き続きアクセスできます。ブラウザーが起動したプロセスは、ヘルパーやその子孫も含めて同じプロファイルを引き継ぐため、信頼できる実行ファイルだけにラベルを設定してください。
 
-## ルール生成ツールをインストール
+## パッケージリポジトリからインストール
 
-Debian、Ubuntu、Fedora、Arch Linux、Gentoo では [署名付きパッケージリポジトリ](/ja/installation) を利用できます。
+Microvisor は x86-64 Linux 向けの署名付きパッケージリポジトリを提供しています。
 
-[x86-64 Linux 用の `microvisor-rules`](/downloads/microvisor-rules-linux-x86_64.tar.gz) と [SHA-256 チェックサム](/downloads/SHA256SUMS) を同じディレクトリにダウンロードします。
+- Debian・Ubuntu（APT）
+- Fedora（DNF）
+- Arch Linux（pacman）
+- Gentoo（Portage）
 
-```sh
-sha256sum -c SHA256SUMS &&
-  tar -xzf microvisor-rules-linux-x86_64.tar.gz &&
-  sudo install -Dm755 microvisor-rules /usr/local/bin/microvisor-rules
-```
-
-このツールはファイルにラベルを設定します。保護には Microvisor を有効にした Linux カーネルと、ローカルの ext4、XFS、または Btrfs 上のプロファイルが必要です。`find` と `setfattr`（通常は `findutils` と `attr` パッケージ）もインストールしてください。
+[パッケージリポジトリからのインストール手順](/ja/installation) で署名鍵の確認、パッケージマネージャーの設定、`microvisor-rules` のインストールを行ってください。
 
 ## Chromium のプロファイルを保護する
+
+保護には Microvisor を有効にした Linux カーネルと、ローカルの ext4、XFS、または Btrfs 上のプロファイルが必要です。
 
 1. Chromium を終了します。普段使うユーザーが所有する新しいプロファイルディレクトリを作成します。
 2. 次の例を `/etc/microvisor.yml` に保存します。パスは実際のプロファイルディレクトリと、信頼できる root 所有の Chromium バイナリに置き換えます。起動用のスクリプトは指定しません。
@@ -42,3 +41,15 @@ sha256sum -c SHA256SUMS &&
 4. 普段使うユーザーで Chromium を `--user-data-dir=/var/lib/microvisor/chromium` 付きで起動します。Chromium はプロファイルを開けますが、通常の端末から同じディレクトリを一覧表示すると `Permission denied` になります。
 
 ラベルを変更または削除する前に、ブラウザーを終了してください。Microvisor が有効な間も root はラベルを変更できますが、ほかのユーザーは変更できません。ブラウザーの更新で実行ファイルが置き換わることがあるので、更新後はラベルを確認してください。拒否されたアクセスはカーネルログに記録され、`dmesg` で確認できます。
+
+## tarball からインストール
+
+パッケージリポジトリを利用できない場合は、[x86-64 Linux 用の `microvisor-rules`](/downloads/microvisor-rules-linux-x86_64.tar.gz) と [SHA-256 チェックサム](/downloads/SHA256SUMS) を同じディレクトリにダウンロードします。
+
+```sh
+sha256sum -c SHA256SUMS &&
+  tar -xzf microvisor-rules-linux-x86_64.tar.gz &&
+  sudo install -Dm755 microvisor-rules /usr/local/bin/microvisor-rules
+```
+
+ルール生成ツールには `find` と `setfattr`（通常は `findutils` と `attr` パッケージ）が必要です。
