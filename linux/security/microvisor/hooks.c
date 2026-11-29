@@ -281,6 +281,12 @@ static int check_file(struct file *file)
 	    !(current->in_execve && (file->f_flags & __FMODE_EXEC)))
 		opener = *profile(file->f_cred);
 
+	/* Unlabeled descriptors, such as Wayland shared memory and sockets,
+	 * do not carry protected data and must cross profile boundaries.
+	 */
+	if (label == 0)
+		return 0;
+
 	ret = microvisor_access(subject, label, opener);
 	if (ret)
 		log_denial("file access", inode, subject, label, opener, ret);

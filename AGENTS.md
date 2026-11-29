@@ -94,9 +94,10 @@ setgid bits do not select the profile.
   `CAP_SYS_ADMIN` in the initial user namespace.
 - **Process and descriptor access:** `CONFIG_MICROVISOR_PTRACE` and
   `CONFIG_MICROVISOR_FD` are enabled by default. They restrict cross-profile
-  tracing and the receipt or use of descriptors opened by the browser.
+  tracing and the receipt or use of descriptors for labeled files. Unlabeled
+  descriptors, such as Wayland shared memory and sockets, remain shareable.
   These are system-wide switches; a helper that enters another profile cannot
-  use inherited browser descriptors.
+  use inherited descriptors for protected data.
 
 ### Scope
 
