@@ -103,7 +103,7 @@ fn render(mut config: Config, mut output: impl Write) -> Result<(), Box<dyn Erro
             )?;
             writeln!(
                 output,
-                "find -P {directory} -xdev -exec setfattr -h -n {LABEL} -v data:{id} -- {{}} +"
+                "setfattr -h -n {LABEL} -v data:{id} -- {directory}"
             )?;
         }
         let executable = shell_quote(&profile.executable);
@@ -186,9 +186,10 @@ mod tests {
         render(config, &mut output).unwrap();
         let script = String::from_utf8(output).unwrap();
         assert!(script.find("# Profile 1").unwrap() < script.find("# Profile 2").unwrap());
-        assert!(script.contains(
-            "find -P '/home/alice/Bob'\\''s $(data)' -xdev -exec setfattr -h -n security.microvisor -v data:1 -- {} +"
-        ));
+        assert!(!script.contains("find "));
+        assert!(script.lines().any(|line| {
+            line == "setfattr -h -n security.microvisor -v data:1 -- '/home/alice/Bob'\\''s $(data)'"
+        }));
         assert!(script.contains("setfattr -h -n security.microvisor -v exec:2 -- '/bin/other'"));
     }
 

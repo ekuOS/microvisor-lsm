@@ -27,6 +27,31 @@ constexpr int inherited_data_fd = 20;
 constexpr int inherited_ordinary_fd = 21;
 constexpr char label_name[] = "security.microvisor";
 
+auto check_recursive_label() noexcept -> void {
+    const int dir = open("/existing/a/b", O_DIRECTORY | O_RDONLY);
+    check(dir >= 0, "could not open the existing subdirectory");
+    const int file = openat(dir, "history", O_RDONLY);
+    check(file >= 0, "could not open existing history");
+    constexpr auto label = "data:1"sv;
+    check(setxattr("/existing", label_name, label.data(), label.size(), 0) == 0,
+          "could not protect the existing directory tree");
+    char byte{};
+    check(read(file, &byte, 1) == -1 && errno == EACCES,
+          "an open descriptor ignored the new ancestor label");
+    check(openat(dir, "history", O_RDONLY) == -1 && errno == EACCES,
+          "an open directory bypassed ancestor protection");
+    check(openat(dir, "new", O_CREAT | O_WRONLY, 0600) == -1 && errno == EACCES,
+          "an open directory allowed creation under a protected ancestor");
+    check(removexattr("/existing", label_name) == 0, "could not remove the ancestor label");
+    check(read(file, &byte, 1) == 0, "removed ancestor label still restricted history");
+    check(fgetxattr(file, label_name, nullptr, 0) == -1 && errno == ENODATA,
+          "existing history acquired a persistent label");
+    check(setxattr("/existing", label_name, label.data(), label.size(), 0) == 0,
+          "could not restore ancestor protection");
+    close(file);
+    close(dir);
+}
+
 auto run_child(gid_t gid, const char* executable,
                const char* argument = nullptr) noexcept -> void {
     const pid_t child = fork();
@@ -58,6 +83,15 @@ auto run_child(gid_t gid, const char* executable,
 }
 
 auto check_browser_profile() noexcept -> void {
+    check(open("/existing/a/b/history", O_RDONLY) >= 0, "browser could not open inherited data");
+    check(link("/existing/a/b/history", "/scratch/export") == -1 && errno == EACCES,
+          "hard link would strip inherited protection");
+    check(rename("/existing/a/b/history", "/scratch/export") == -1 && errno == EACCES,
+          "rename would strip inherited protection");
+    check(rename("/scratch/incoming", "/existing/a/b/import") == -1 && errno == EACCES,
+          "unlabeled import bypassed an ancestor label");
+    check(rename("/existing/a/b/history", "/existing/a/b/saved") == 0,
+          "browser could not rename within the same protected tree");
     check(getegid() == desktop_gid && getgid() == desktop_gid, "entering the profile changed the browser's GID");
     const int data = open("/data", O_RDONLY);
     check(data >= 0, "browser could not open its protected data");
@@ -66,7 +100,8 @@ auto check_browser_profile() noexcept -> void {
     char byte{};
     check(read(data, &byte, sizeof(byte)) == 0, "browser could not read its empty data file");
 
-    const int created = open("/profile/cookies", O_CREAT | O_RDWR, 0600);
+    check(open("/profile/cookies", O_CREAT | O_RDWR, 0600) >= 0, "browser could not create cookies");
+    const int created = open("/existing/a/b/new", O_CREAT | O_RDWR, 0600);
     check(created >= 0, "browser could not create a file in its profile");
     std::array<char, 16> label{};
     constexpr auto expected_label = "data:1"sv;
@@ -74,7 +109,7 @@ auto check_browser_profile() noexcept -> void {
     check(length == static_cast<ssize_t>(expected_label.size()), "new file did not inherit a label of the expected size");
     check(std::string_view{label.data(), static_cast<std::size_t>(length)} == expected_label,
           "new file did not inherit the parent's profile ID");
-    check(link("/profile/cookies", "/scratch/alias") == 0, "browser could not create a hard link to its data");
+    check(link("/existing/a/b/new", "/scratch/alias") == 0, "browser could not create a hard link to its data");
     constexpr auto cookie = "cookie"sv;
     check(write(created, cookie.data(), cookie.size()) == static_cast<ssize_t>(cookie.size()),
           "browser could not write to the inherited label");
@@ -159,6 +194,7 @@ auto main(int argc, char** argv) -> int {
         check_other_profile();
     } else {
         check(getpid() == 1, "the test runner must run as PID 1");
+        check_recursive_label();
         constexpr auto other_label = "exec:2"sv;
         constexpr auto original_label = "exec:1"sv;
         check(setxattr("/app", label_name, other_label.data(), other_label.size(), 0) == 0,
