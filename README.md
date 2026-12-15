@@ -15,7 +15,8 @@ with that ID can open the marked profile directly. Other programs, including
 your terminal and file manager, get `Permission denied`. Normal Unix
 permissions still apply.
 
-- New files and folders inside the profile inherit its protection.
+- Marking a directory protects existing descendants immediately. New files
+  and directories also receive persistent labels when created.
 - Processes started by the browser inherit its profile, including helpers and
   their descendants.
 - Different IDs keep separate browser executables and their data apart.
@@ -83,9 +84,11 @@ that also need protection can use the same data ID as the profile.
 
 Stop the browser before changing or removing labels. Root can change labels
 while Microvisor is active; other users cannot. For bulk relabeling, you can
-also boot without Microvisor in the active LSM list. Label every existing file
-and folder in the profile, including symlinks themselves, as well as the
-browser executable.
+also boot without Microvisor in the active LSM list. Update the kernel before
+using the directory-only rules tool. It labels the executable and each configured
+directory. Removing a directory label does not clear persistent child labels.
+Conflicting data IDs deny access. Inherited protection is path-specific:
+label files with pre-existing hard links outside the tree explicitly.
 
 After restoring a backup, check that the labels are present. Package updates can
 replace the browser with an unlabeled copy, so verify it with `getfattr` after

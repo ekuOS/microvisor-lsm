@@ -113,7 +113,7 @@ jobs:
               printf '%s\n' 'Package: microvisor-rules'
               printf 'Version: %s-1\n' "$version"
               printf '%s\n' 'Architecture: amd64' 'Maintainer: ekuOS <kernel@ekuos.github.io>'
-              printf '%s\n' 'Section: utils' 'Priority: optional' 'Depends: attr, findutils'
+              printf '%s\n' 'Section: utils' 'Priority: optional' 'Depends: attr'
               printf '%s\n' 'Description: Configure browser profile labels for Microvisor'
               printf '%s\n' ' Apply Microvisor labels from /etc/microvisor.yml or print the commands to apply them.'
           } > "$work/deb/DEBIAN/control"
@@ -137,7 +137,7 @@ jobs:
               printf '%s\n' 'packager = ekuOS'
               printf 'size = %s\n' "$(stat -c %s "$binary")"
               printf '%s\n' 'arch = x86_64' 'license = Unspecified'
-              printf '%s\n' 'depend = attr' 'depend = findutils'
+              printf '%s\n' 'depend = attr'
           } > "$work/arch/.PKGINFO"
           bsdtar --format=mtree --options='!all,type,uid,gid,mode,time,size,sha256,link' \
               --uid 0 --gid 0 -czf "$work/arch/.MTREE" -C "$work/arch" .PKGINFO usr

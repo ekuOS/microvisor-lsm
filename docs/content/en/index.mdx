@@ -60,4 +60,4 @@ sha256sum -c SHA256SUMS &&
   sudo install -Dm755 microvisor-rules /usr/local/bin/microvisor-rules
 ```
 
-The rules tool requires `find` and `setfattr`, usually provided by the `findutils` and `attr` packages.
+Update the kernel first. The rules tool uses `setfattr` (from `attr`) to label only the executable and configured directories. This protects existing descendants at every depth. Explicitly label files with existing hard links outside the tree. Removing a parent label leaves persistent child labels intact.

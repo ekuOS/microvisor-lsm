@@ -60,4 +60,4 @@ sha256sum -c SHA256SUMS &&
   sudo install -Dm755 microvisor-rules /usr/local/bin/microvisor-rules
 ```
 
-规则生成工具需要 `find` 和 `setfattr`（通常由 `findutils` 和 `attr` 软件包提供）。
+请先更新内核。规则生成工具使用 `setfattr`（由 `attr` 软件包提供）仅标记可执行文件和指定目录，自动保护各级子目录中的现有文件。如果文件在目录树外已有硬链接，请单独为该文件设置标签。移除父目录标签不会清除已保存的子项标签。
