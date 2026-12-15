@@ -2,6 +2,7 @@
 #include <linux/binfmts.h>
 #include <linux/capability.h>
 #include <linux/cred.h>
+#include <linux/dcache.h>
 #include <linux/fs.h>
 #include <linux/lsm_hooks.h>
 #include <linux/mount.h>
@@ -76,10 +77,60 @@ static u32 *profile(const struct cred *cred)
 	return cred->security + blobs.lbs_cred;
 }
 
+/*
+ * Keep only the on-disk label in the inode blob. Inherited protection
+ * depends on the actual link used and must reflect live directory changes,
+ * even for an already open file. Directories have a unique dentry, so
+ * inode-only directory hooks can resolve the same chain.
+ */
+static int effective_label(struct inode *inode, struct dentry *entry)
+{
+	struct dentry *cursor, *parent;
+	struct inode *ancestor;
+	unsigned int seq;
+	int label, inherited;
+
+	if (!label_fs(inode) || (!entry && !S_ISDIR(inode->i_mode)))
+		return READ_ONCE(*inode_label(inode));
+
+	rcu_read_lock();
+	do {
+		seq = read_seqbegin(&rename_lock);
+		label = READ_ONCE(*inode_label(inode));
+		cursor = entry ?: d_find_alias_rcu(inode);
+		if (!cursor) {
+			label = INT_MIN;
+			break;
+		}
+		while (label != INT_MIN) {
+			parent = READ_ONCE(cursor->d_parent);
+			if (parent == cursor)
+				break;
+			ancestor = d_inode_rcu(parent);
+			if (!ancestor) {
+				label = INT_MIN;
+				break;
+			}
+			inherited = READ_ONCE(*inode_label(ancestor));
+			/* Only data labels propagate. Never mask a conflicting
+			 * or malformed label with the enclosing profile.
+			 */
+			if (inherited == INT_MIN ||
+			    (inherited > 0 && label && label != inherited))
+				label = INT_MIN;
+			else if (inherited > 0)
+				label = inherited;
+			cursor = parent;
+		}
+	} while (read_seqretry(&rename_lock, seq));
+	rcu_read_unlock();
+	return label;
+}
+
 static int inherit_label(struct inode *inode, struct inode *dir, const struct qstr *name,
 			 struct xattr *xattrs, int *count)
 {
-	int parent = READ_ONCE(*inode_label(dir));
+	int parent = effective_label(dir, NULL);
 	struct xattr *xattr;
 
 	if (parent == INT_MIN) {
@@ -142,10 +193,10 @@ static int exec_profile(struct linux_binprm *bprm, const struct file *file)
 	return 0;
 }
 
-static int check_inode(struct inode *inode)
+static int check_inode(struct inode *inode, struct dentry *entry)
 {
 	u32 subject = *profile(current_cred());
-	int label = READ_ONCE(*inode_label(inode));
+	int label = effective_label(inode, entry);
 	int ret = microvisor_access(subject, label, 0);
 
 	if (ret)
@@ -155,12 +206,12 @@ static int check_inode(struct inode *inode)
 
 static int check_permission(struct inode *inode, int mask)
 {
-	return check_inode(inode);
+	return check_inode(inode, NULL);
 }
 
 static int check_dentry(struct dentry *dentry)
 {
-	return check_inode(d_backing_inode(dentry));
+	return check_inode(d_backing_inode(dentry), dentry);
 }
 
 static int check_getattr(const struct path *path)
@@ -176,7 +227,7 @@ static int check_setattr(struct mnt_idmap *idmap, struct dentry *dentry,
 
 static int check_follow(struct dentry *dentry, struct inode *inode, bool rcu)
 {
-	return check_inode(inode);
+	return check_inode(inode, dentry);
 }
 
 static int check_entry(struct inode *dir, struct dentry *entry)
@@ -241,13 +292,17 @@ static int check_setacl(struct mnt_idmap *idmap, struct dentry *entry,
 static int check_link(struct dentry *src, struct inode *dir, struct dentry *dst)
 {
 	struct inode *inode = d_backing_inode(src);
-	int directory = READ_ONCE(*inode_label(dir));
-	int incoming = READ_ONCE(*inode_label(inode));
+	int directory = effective_label(dir, NULL);
+	int incoming = effective_label(inode, src);
 	int ret = check_dentry(src);
 
 	if (ret)
 		return ret;
-	ret = microvisor_insert(directory, incoming);
+	/* An inherited-only label would be lost outside the protected tree. */
+	if (incoming > 0 && incoming != directory && !READ_ONCE(*inode_label(inode)))
+		ret = -EACCES;
+	else
+		ret = microvisor_insert(directory, incoming);
 	if (ret)
 		log_denial("link", inode, *profile(current_cred()), incoming,
 			   directory, ret);
@@ -270,7 +325,7 @@ static int check_file(struct file *file)
 	struct inode *inode = file_inode(file);
 	u32 opener = 0;
 	u32 subject = *profile(current_cred());
-	int label = READ_ONCE(*inode_label(inode));
+	int label = effective_label(inode, file->f_path.dentry);
 	int ret;
 
 	/* ELF loading can continue after exec_profile's new creds take effect.

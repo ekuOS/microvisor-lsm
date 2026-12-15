@@ -8,7 +8,7 @@ S="${WORKDIR}"
 LICENSE=""
 SLOT="0"
 KEYWORDS="~amd64"
-RDEPEND="sys-apps/attr sys-apps/findutils"
+RDEPEND="sys-apps/attr"
 RESTRICT="strip"
 
 src_install() {

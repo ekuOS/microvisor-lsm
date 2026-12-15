@@ -75,7 +75,8 @@ jobs:
         run: |
           clang++ -std=c++23 -fuse-ld=lld -static -O2 -Wall -Wextra -Werror \
             ../linux/tests/microvisor-init.cpp -o test-init
-          mkdir -p tree/{dev,profile,scratch}
+          mkdir -p tree/{dev,profile,scratch,existing/a/b}
+          touch tree/existing/a/b/history
           for exe in init app other helper; do install -m 0755 test-init "tree/$exe"; done
           touch tree/{data,other-data,ordinary,malformed,scratch/incoming}
           chmod 0700 tree/{profile,scratch}
@@ -87,6 +88,8 @@ jobs:
           set_inode_field /dev/console mode 020600
           set_inode_field /profile uid 1000
           set_inode_field /scratch uid 1000
+          set_inode_field /existing/a/b uid 1000
+          set_inode_field /existing/a/b/history uid 1000
           ea_set /app security.microvisor exec:1
           ea_set /other security.microvisor exec:2
           ea_set /data security.microvisor data:1

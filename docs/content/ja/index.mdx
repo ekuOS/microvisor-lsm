@@ -62,4 +62,4 @@ sha256sum -c SHA256SUMS &&
   sudo install -Dm755 microvisor-rules /usr/local/bin/microvisor-rules
 ```
 
-ルール生成ツールには `find`、`getfattr`、`setfattr`（通常は `findutils` と `attr` パッケージ）が必要です。
+先にカーネルを更新してください。ルール生成ツールは `getfattr` と `setfattr`（`attr` パッケージ）で実行ファイルと指定ディレクトリだけにラベルを設定します。既存のファイルも配下の全階層で保護されます。外部に既存のハードリンクがあるファイルには個別にラベルを設定してください。親のラベルを削除しても、子に保存されたラベルは残ります。

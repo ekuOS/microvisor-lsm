@@ -11,7 +11,7 @@ URL: https://github.com/ekuOS/microvisor-lsm
 Source0: microvisor-rules
 BuildArch: x86_64
 AutoReq: no
-Requires: attr, findutils
+Requires: attr
 
 %description
 Apply Microvisor labels from /etc/microvisor.yml or print the commands to apply them.
