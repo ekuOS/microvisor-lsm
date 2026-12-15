@@ -117,12 +117,26 @@ userspace/target/release/microvisor-rules > microvisor-labels.sh
 ```
 
 With no arguments the tool prints a shell script. `sudo microvisor-rules apply`
-validates the configuration and runs that script. Both paths require `find` and
-`setfattr` to apply labels. Apply them as root with browsers stopped; root can
+validates the configuration and labels only the configured executable and data
+directory roots. `sudo microvisor-rules restore-exec` validates the
+configuration and updates only the configured executable labels, skipping
+labels that already match and never touching data directories. Both paths use
+`getfattr` and `setfattr` from `attr`. Marking a directory protects existing
+descendants at every depth; new files and directories receive persistent
+labels, and removing a parent label does not clear child labels. Conflicting
+data IDs deny access, and files with pre-existing hard links outside the tree
+need explicit labels. Apply full rules as root with browsers stopped; root can
 change labels while Microvisor is active. Use trusted paths on local filesystems
-without nested mounts; the recursive commands label symlinks themselves and do
-not follow them. Applying stops at the first failure without rolling back
-earlier changes. Removing a YAML entry does not remove existing labels.
+without nested mounts and do not follow symlinks. Applying stops at the first
+failure without rolling back earlier changes. Removing a YAML entry does not
+remove existing labels.
+
+Packages install package-manager hooks (dpkg/APT, RPM/DNF, pacman, and Portage)
+that run `microvisor-rules restore-exec` when `/etc/microvisor.yml` exists after
+each package install or upgrade. Do not add a resident daemon for relabeling;
+keep hook failures from failing the package transaction. On Gentoo, the hook is
+sourced from `/etc/portage/bashrc`; users with an existing file must add
+`source /usr/share/microvisor-rules/bashrc`.
 
 This is the native LSM schema; it does not use the UUIDs or SELinux domain and
 role fields from the SELinux tool.

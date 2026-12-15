@@ -90,6 +90,18 @@ directory. Removing a directory label does not clear persistent child labels.
 Conflicting data IDs deny access. Inherited protection is path-specific:
 label files with pre-existing hard links outside the tree explicitly.
 
-After restoring a backup, check that the labels are present. Package updates can
-replace the browser with an unlabeled copy, so verify it with `getfattr` after
-updates.
+The packaged `microvisor-rules` installs hooks for dpkg/APT, RPM/DNF, pacman,
+and Portage. After each package install or upgrade, they run
+`microvisor-rules restore-exec` when `/etc/microvisor.yml` exists. That command
+checks only configured executable paths, skips labels that are already
+correct, and leaves profile data untouched, so package updates such as a
+browser replacement get their executable labels restored automatically. No
+background service is used. Hook failures are reported but do not fail the
+package transaction.
+
+After restoring a backup, check that the labels are present. If you installed
+`microvisor-rules` from the tarball, or updated a browser without using the
+package manager, run `sudo microvisor-rules apply` again and verify it with
+`getfattr`. On Gentoo, if `/etc/portage/bashrc` already exists, add
+`source /usr/share/microvisor-rules/bashrc` to it (Portage leaves a `._cfg`
+file instead of overwriting it).

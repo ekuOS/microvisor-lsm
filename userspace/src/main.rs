@@ -81,6 +81,26 @@ fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
+fn write_executable_rule(profile: &Profile, output: &mut impl Write) -> io::Result<()> {
+    let id = profile.id;
+    let executable = shell_quote(&profile.executable);
+    let label = format!("exec:{id}");
+    writeln!(output, "\n# Profile {id} executable")?;
+    writeln!(
+        output,
+        "[ -f {executable} ] && [ ! -L {executable} ] || {{ printf '%s\\n' {executable} >&2; exit 1; }}"
+    )?;
+    writeln!(
+        output,
+        "if [ \"$(getfattr -h --only-values -n {LABEL} -- {executable} 2>/dev/null || :)\" != '{label}' ]; then"
+    )?;
+    writeln!(
+        output,
+        "    setfattr -h -n {LABEL} -v {label} -- {executable}"
+    )?;
+    writeln!(output, "fi")
+}
+
 fn render(mut config: Config, mut output: impl Write) -> Result<(), Box<dyn Error>> {
     validate(&config)?;
     config.profiles.sort_by_key(|profile| profile.id);
@@ -91,10 +111,14 @@ fn render(mut config: Config, mut output: impl Write) -> Result<(), Box<dyn Erro
         "# Apply as root with browsers stopped."
     )?;
     writeln!(output, "set -eu")?;
+    // Label executables first so a failing data directory check cannot skip them.
+    for profile in &config.profiles {
+        write_executable_rule(profile, &mut output)?;
+    }
     for mut profile in config.profiles {
         let id = profile.id;
         profile.data_directories.sort();
-        writeln!(output, "\n# Profile {id}")?;
+        writeln!(output, "\n# Profile {id} data")?;
         for directory in profile.data_directories {
             let directory = shell_quote(&directory);
             writeln!(
@@ -106,15 +130,19 @@ fn render(mut config: Config, mut output: impl Write) -> Result<(), Box<dyn Erro
                 "setfattr -h -n {LABEL} -v data:{id} -- {directory}"
             )?;
         }
-        let executable = shell_quote(&profile.executable);
-        writeln!(
-            output,
-            "[ -f {executable} ] && [ ! -L {executable} ] || {{ printf '%s\\n' {executable} >&2; exit 1; }}"
-        )?;
-        writeln!(
-            output,
-            "setfattr -h -n {LABEL} -v exec:{id} -- {executable}"
-        )?;
+    }
+    Ok(())
+}
+
+fn render_exec(mut config: Config, mut output: impl Write) -> Result<(), Box<dyn Error>> {
+    validate(&config)?;
+    config.profiles.sort_by_key(|profile| profile.id);
+
+    writeln!(output, "#!/bin/sh")?;
+    writeln!(output, "# Restore executable labels as root.")?;
+    writeln!(output, "set -eu")?;
+    for profile in &config.profiles {
+        write_executable_rule(profile, &mut output)?;
     }
     Ok(())
 }
@@ -133,7 +161,13 @@ fn apply(script: &[u8]) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn run(apply_labels: bool) -> Result<(), Box<dyn Error>> {
+enum Mode {
+    Print,
+    Apply,
+    RestoreExec,
+}
+
+fn run(mode: Mode) -> Result<(), Box<dyn Error>> {
     let mut input = String::new();
     File::open(CONFIG_PATH)?
         .take((MAX_CONFIG_BYTES + 1) as u64)
@@ -142,26 +176,33 @@ fn run(apply_labels: bool) -> Result<(), Box<dyn Error>> {
         return Err("configuration exceeds 256 KiB".into());
     }
     let config = serde_saphyr::from_str(&input)?;
-    if apply_labels {
-        let mut script = Vec::new();
-        render(config, &mut script)?;
-        apply(&script)
-    } else {
-        render(config, io::stdout().lock())
+    match mode {
+        Mode::Print => render(config, io::stdout().lock()),
+        Mode::Apply => {
+            let mut script = Vec::new();
+            render(config, &mut script)?;
+            apply(&script)
+        }
+        Mode::RestoreExec => {
+            let mut script = Vec::new();
+            render_exec(config, &mut script)?;
+            apply(&script)
+        }
     }
 }
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
-    let apply_labels = match (args.next(), args.next()) {
-        (None, None) => false,
-        (Some(command), None) if command == "apply" => true,
+    let mode = match (args.next(), args.next()) {
+        (None, None) => Mode::Print,
+        (Some(command), None) if command == "apply" => Mode::Apply,
+        (Some(command), None) if command == "restore-exec" => Mode::RestoreExec,
         _ => {
-            eprintln!("usage: microvisor-rules [apply] (reads {CONFIG_PATH})");
+            eprintln!("usage: microvisor-rules [apply|restore-exec] (reads {CONFIG_PATH})");
             return ExitCode::FAILURE;
         }
     };
-    match run(apply_labels) {
+    match run(mode) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("microvisor-rules: {CONFIG_PATH}: {error}");
@@ -190,7 +231,35 @@ mod tests {
         assert!(script.lines().any(|line| {
             line == "setfattr -h -n security.microvisor -v data:1 -- '/home/alice/Bob'\\''s $(data)'"
         }));
+        let exec_other = script
+            .find("setfattr -h -n security.microvisor -v exec:2 -- '/bin/other'")
+            .unwrap();
+        let data = script
+            .find("setfattr -h -n security.microvisor -v data:1 -- '/home/alice/Bob'\\''s $(data)'")
+            .unwrap();
+        assert!(exec_other < data);
         assert!(script.contains("setfattr -h -n security.microvisor -v exec:2 -- '/bin/other'"));
+    }
+
+    #[test]
+    fn restore_exec_only_relabels_executables_when_needed() {
+        let config = serde_saphyr::from_str(
+            "schema_version: 1\nprofiles:\n\
+             - {id: 1, executable: \"/bin/browser's\", data_directories: [/var/data]}\n",
+        )
+        .unwrap();
+        let mut output = Vec::new();
+        render_exec(config, &mut output).unwrap();
+        let script = String::from_utf8(output).unwrap();
+        assert!(script.contains(
+            "if [ \"$(getfattr -h --only-values -n security.microvisor -- '/bin/browser'\\''s' 2>/dev/null || :)\" != 'exec:1' ]; then"
+        ));
+        assert!(script.contains(
+            "    setfattr -h -n security.microvisor -v exec:1 -- '/bin/browser'\\''s'"
+        ));
+        assert!(!script.contains("data:"));
+        assert!(!script.contains("find "));
+        assert!(!script.contains("/var/data"));
     }
 
     #[test]
@@ -206,6 +275,9 @@ mod tests {
             let mut output = Vec::new();
             assert!(render(serde_saphyr::from_str(config).unwrap(), &mut output).is_err());
             assert!(output.is_empty());
+            let mut exec_output = Vec::new();
+            assert!(render_exec(serde_saphyr::from_str(config).unwrap(), &mut exec_output).is_err());
+            assert!(exec_output.is_empty());
         }
     }
 
