@@ -89,8 +89,10 @@ browser executable.
 
 The packaged `microvisor-rules` installs hooks for dpkg/APT, RPM/DNF, pacman,
 and Portage. After each package install or upgrade, they run
-`microvisor-rules apply` when `/etc/microvisor.yml` exists, so package updates
-such as a browser replacement get their labels restored automatically. No
+`microvisor-rules restore-exec` when `/etc/microvisor.yml` exists. That command
+checks only configured executable paths, skips labels that are already
+correct, and leaves profile data untouched, so package updates such as a
+browser replacement get their executable labels restored automatically. No
 background service is used. Hook failures are reported but do not fail the
 package transaction.
 
