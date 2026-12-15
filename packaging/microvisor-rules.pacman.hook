@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = *
+
+[Action]
+Description = Reapplying Microvisor rules
+When = PostTransaction
+Exec = /bin/sh -c "if [ -r /etc/microvisor.yml ] && [ -x /usr/bin/microvisor-rules ]; then /usr/bin/microvisor-rules apply || true; fi"

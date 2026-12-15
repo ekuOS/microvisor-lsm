@@ -108,6 +108,8 @@ jobs:
 
           deb="$work/repos/apt/microvisor-rules_${version}-1_amd64.deb"
           install -Dm755 "$binary" "$work/deb/usr/bin/microvisor-rules"
+          install -Dm644 "$PWD/packaging/microvisor-rules.dpkg.cfg" \
+              "$work/deb/etc/dpkg/dpkg.cfg.d/microvisor-rules"
           mkdir "$work/deb/DEBIAN"
           {
               printf '%s\n' 'Package: microvisor-rules'
@@ -127,6 +129,8 @@ jobs:
 
           arch="$work/repos/pacman/x86_64/microvisor-rules-$version-1-x86_64.pkg.tar.zst"
           install -Dm755 "$binary" "$work/arch/usr/bin/microvisor-rules"
+          install -Dm644 "$PWD/packaging/microvisor-rules.pacman.hook" \
+              "$work/arch/usr/share/libalpm/hooks/microvisor-rules.hook"
           {
               printf 'pkgname = %s\n' microvisor-rules
               printf 'pkgbase = %s\n' microvisor-rules
@@ -148,9 +152,104 @@ jobs:
           payload=usr/bin/microvisor-rules
           dpkg-deb -x "$deb" "$work/check-deb"
           cmp "$binary" "$work/check-deb/$payload"
+          cmp "$PWD/packaging/microvisor-rules.dpkg.cfg" \
+              "$work/check-deb/etc/dpkg/dpkg.cfg.d/microvisor-rules"
           rpm2cpio "$rpm" | bsdtar -xOf - "./$payload" | cmp "$binary" -
+          rpm -qp --filetriggers "$rpm" | grep -F '/usr/bin/microvisor-rules apply'
           bsdtar -xOf "$arch" "$payload" | cmp "$binary" -
+          bsdtar -xOf "$arch" usr/share/libalpm/hooks/microvisor-rules.hook |
+              cmp - "$PWD/packaging/microvisor-rules.pacman.hook"
           mv "$work/repos/apt" "$work/repos/dnf" "$work/repos/pacman" "$site/"
+
+      - name: Test package manager hooks
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cp docs/dist/apt/microvisor-rules_*.deb "$work/microvisor-rules.deb"
+          cp docs/dist/dnf/x86_64/microvisor-rules-*.rpm "$work/microvisor-rules.rpm"
+          cp docs/dist/pacman/x86_64/microvisor-rules-*.pkg.tar.zst "$work/microvisor-rules.pkg.tar.zst"
+
+          cat > "$work/stub" <<'EOF'
+          #!/bin/sh
+          printf '%s\n' "$*" >> /tmp/microvisor-hook.log
+          exit 1
+          EOF
+          chmod 0755 "$work/stub"
+
+          mkdir -p "$work/deb/DEBIAN" "$work/deb/usr/share/microvisor-hook-test"
+          echo test > "$work/deb/usr/share/microvisor-hook-test/file"
+          {
+              printf '%s\n' 'Package: microvisor-hook-test'
+              printf '%s\n' 'Version: 1' 'Architecture: all'
+              printf '%s\n' 'Maintainer: Test <test@example.invalid>'
+              printf '%s\n' 'Description: Microvisor hook test package'
+          } > "$work/deb/DEBIAN/control"
+          dpkg-deb --root-owner-group --build "$work/deb" "$work/dummy.deb"
+
+          mkdir -p "$work/arch/usr/share/microvisor-hook-test"
+          echo test > "$work/arch/usr/share/microvisor-hook-test/file"
+          {
+              printf 'pkgname = %s\n' microvisor-hook-test
+              printf 'pkgbase = %s\n' microvisor-hook-test
+              printf 'pkgver = %s\n' 1-1
+              printf '%s\n' 'pkgdesc = Microvisor hook test package'
+              printf '%s\n' 'license = Unspecified'
+              printf '%s\n' 'arch = x86_64'
+              printf 'size = %s\n' "$(stat -c %s "$work/arch/usr/share/microvisor-hook-test/file")"
+          } > "$work/arch/.PKGINFO"
+          bsdtar --format=mtree --options='!all,type,uid,gid,mode,time,size,sha256,link' \
+              --uid 0 --gid 0 -czf "$work/arch/.MTREE" -C "$work/arch" .PKGINFO usr
+          tar --zstd --owner=0 --group=0 -cf "$work/dummy.pkg.tar.zst" \
+              -C "$work/arch" .PKGINFO .MTREE usr
+
+          cat > "$work/hook-test.spec" <<'EOF'
+          %global debug_package %{nil}
+          Name: microvisor-hook-test
+          Version: 1
+          Release: 1
+          Summary: Microvisor hook test package
+          License: Unspecified
+          BuildArch: noarch
+          %description
+          Microvisor hook test package.
+          %install
+          mkdir -p %{buildroot}/usr/share/microvisor-hook-test
+          touch %{buildroot}/usr/share/microvisor-hook-test/file
+          %files
+          /usr/share/microvisor-hook-test/file
+          EOF
+          rpmbuild --define "_topdir $work/rpmbuild" -bb "$work/hook-test.spec"
+
+          docker run --rm --network=none -v "$work:/work:ro" ubuntu:24.04 sh -ec '
+              dpkg -i --force-depends /work/microvisor-rules.deb
+              cp /work/stub /usr/bin/microvisor-rules
+              chmod 0755 /usr/bin/microvisor-rules
+              printf "test\n" > /etc/microvisor.yml
+              rm -f /tmp/microvisor-hook.log
+              dpkg -i /work/dummy.deb
+              grep -Fx apply /tmp/microvisor-hook.log
+          '
+
+          docker run --rm --network=none -v "$work:/work:ro" fedora:44 sh -ec '
+              rpm -i --nodeps /work/microvisor-rules.rpm
+              cp /work/stub /usr/bin/microvisor-rules
+              chmod 0755 /usr/bin/microvisor-rules
+              printf "test\n" > /etc/microvisor.yml
+              rm -f /tmp/microvisor-hook.log
+              rpm -i --nodeps /work/rpmbuild/RPMS/noarch/microvisor-hook-test-1-1.noarch.rpm
+              grep -Fx apply /tmp/microvisor-hook.log
+          '
+
+          docker run --rm --network=none -v "$work:/work:ro" archlinux:base sh -ec '
+              pacman -U --noconfirm --nodeps /work/microvisor-rules.pkg.tar.zst
+              cp /work/stub /usr/bin/microvisor-rules
+              chmod 0755 /usr/bin/microvisor-rules
+              printf "test\n" > /etc/microvisor.yml
+              rm -f /tmp/microvisor-hook.log
+              pacman -U --noconfirm --nodeps /work/dummy.pkg.tar.zst
+              grep -Fx apply /tmp/microvisor-hook.log
+          '
 
       - name: Build Gentoo GPKGs
         env:
@@ -294,6 +393,35 @@ jobs:
             server=$!
             emerge --getbinpkgonly --nodeps --oneshot "=$cpv"
             tar -xOzf /site/downloads/microvisor-rules-linux-x86_64.tar.gz microvisor-rules | cmp - /usr/bin/microvisor-rules
+            test -f /usr/share/microvisor-rules/bashrc
+            grep -Fx 'source /usr/share/microvisor-rules/bashrc' /etc/portage/bashrc
+            test_ebuild="$overlay/app-admin/microvisor-hook-test/microvisor-hook-test-1.ebuild"
+            mkdir -p "$(dirname "$test_ebuild")"
+            cat > "$test_ebuild" <<'EOF'
+            EAPI=8
+            DESCRIPTION="Microvisor hook test package"
+            SLOT="0"
+            LICENSE="MIT"
+            KEYWORDS="~amd64"
+            S="${WORKDIR}"
+            src_install() {
+                dodir /usr/share/microvisor-hook-test
+                echo test > "${ED}/usr/share/microvisor-hook-test/file"
+            }
+            EOF
+            ebuild "$test_ebuild" manifest
+            printf '%s\n' 'app-admin/microvisor-hook-test::ekuos-microvisor ~amd64' >> /etc/portage/package.accept_keywords/ekuos-microvisor
+            cp /usr/bin/microvisor-rules /tmp/microvisor-rules.real
+            cat > /usr/bin/microvisor-rules <<'EOF'
+            #!/bin/sh
+            printf '%s\n' "$*" >> /tmp/microvisor-hook.log
+            exit 1
+            EOF
+            chmod 0755 /usr/bin/microvisor-rules
+            printf 'test\n' > /etc/microvisor.yml
+            rm -f /tmp/microvisor-hook.log
+            emerge --nodeps --oneshot app-admin/microvisor-hook-test::ekuos-microvisor
+            grep -Fx apply /tmp/microvisor-hook.log
             chmod -R a+rX "$host"
         run: |
           set -euo pipefail
