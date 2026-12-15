@@ -91,10 +91,25 @@ fn render(mut config: Config, mut output: impl Write) -> Result<(), Box<dyn Erro
         "# Apply as root with browsers stopped."
     )?;
     writeln!(output, "set -eu")?;
+    // Label entry points first: a package-update hook must restore them even
+    // when a configured data directory is unavailable or is changing.
+    for profile in &config.profiles {
+        let id = profile.id;
+        let executable = shell_quote(&profile.executable);
+        writeln!(output, "\n# Profile {id} executable")?;
+        writeln!(
+            output,
+            "[ -f {executable} ] && [ ! -L {executable} ] || {{ printf '%s\\n' {executable} >&2; exit 1; }}"
+        )?;
+        writeln!(
+            output,
+            "setfattr -h -n {LABEL} -v exec:{id} -- {executable}"
+        )?;
+    }
     for mut profile in config.profiles {
         let id = profile.id;
         profile.data_directories.sort();
-        writeln!(output, "\n# Profile {id}")?;
+        writeln!(output, "\n# Profile {id} data")?;
         for directory in profile.data_directories {
             let directory = shell_quote(&directory);
             writeln!(
@@ -106,15 +121,6 @@ fn render(mut config: Config, mut output: impl Write) -> Result<(), Box<dyn Erro
                 "find -P {directory} -xdev -exec setfattr -h -n {LABEL} -v data:{id} -- {{}} +"
             )?;
         }
-        let executable = shell_quote(&profile.executable);
-        writeln!(
-            output,
-            "[ -f {executable} ] && [ ! -L {executable} ] || {{ printf '%s\\n' {executable} >&2; exit 1; }}"
-        )?;
-        writeln!(
-            output,
-            "setfattr -h -n {LABEL} -v exec:{id} -- {executable}"
-        )?;
     }
     Ok(())
 }
@@ -186,6 +192,15 @@ mod tests {
         render(config, &mut output).unwrap();
         let script = String::from_utf8(output).unwrap();
         assert!(script.find("# Profile 1").unwrap() < script.find("# Profile 2").unwrap());
+        let find = script
+            .find(
+                "find -P '/home/alice/Bob'\\''s $(data)' -xdev -exec setfattr -h -n security.microvisor -v data:1 -- {} +",
+            )
+            .unwrap();
+        let exec_other = script
+            .find("setfattr -h -n security.microvisor -v exec:2 -- '/bin/other'")
+            .unwrap();
+        assert!(exec_other < find);
         assert!(script.contains(
             "find -P '/home/alice/Bob'\\''s $(data)' -xdev -exec setfattr -h -n security.microvisor -v data:1 -- {} +"
         ));
