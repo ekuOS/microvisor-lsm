@@ -87,6 +87,16 @@ also boot without Microvisor in the active LSM list. Label every existing file
 and folder in the profile, including symlinks themselves, as well as the
 browser executable.
 
-After restoring a backup, check that the labels are present. Package updates can
-replace the browser with an unlabeled copy, so verify it with `getfattr` after
-updates.
+The packaged `microvisor-rules` installs hooks for dpkg/APT, RPM/DNF, pacman,
+and Portage. After each package install or upgrade, they run
+`microvisor-rules apply` when `/etc/microvisor.yml` exists, so package updates
+such as a browser replacement get their labels restored automatically. No
+background service is used. Hook failures are reported but do not fail the
+package transaction.
+
+After restoring a backup, check that the labels are present. If you installed
+`microvisor-rules` from the tarball, or updated a browser without using the
+package manager, run `sudo microvisor-rules apply` again and verify it with
+`getfattr`. On Gentoo, if `/etc/portage/bashrc` already exists, add
+`source /usr/share/microvisor-rules/bashrc` to it (Portage leaves a `._cfg`
+file instead of overwriting it).

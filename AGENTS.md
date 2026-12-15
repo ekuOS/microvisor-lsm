@@ -124,6 +124,13 @@ without nested mounts; the recursive commands label symlinks themselves and do
 not follow them. Applying stops at the first failure without rolling back
 earlier changes. Removing a YAML entry does not remove existing labels.
 
+Packages install package-manager hooks (dpkg/APT, RPM/DNF, pacman, and Portage)
+that run `microvisor-rules apply` when `/etc/microvisor.yml` exists after each
+package install or upgrade. Do not add a resident daemon for relabeling; keep
+hook failures from failing the package transaction. On Gentoo, the hook is
+sourced from `/etc/portage/bashrc`; users with an existing file must add
+`source /usr/share/microvisor-rules/bashrc`.
+
 This is the native LSM schema; it does not use the UUIDs or SELinux domain and
 role fields from the SELinux tool.
 

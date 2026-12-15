@@ -48,7 +48,9 @@ ls /home/nexryai/.config/google-chrome
 # Permission denied
 ```
 
-如需先预览标签命令，请不带参数运行 `microvisor-rules`。更改或删除标签前，请关闭浏览器。Microvisor 启用期间，root 仍可更改标签，其他用户不能。浏览器更新可能替换可执行文件，请在更新后检查标签。被拒绝的访问会记录到内核日志中，可用 `dmesg` 查看。
+如需先预览标签命令，请不带参数运行 `microvisor-rules`。更改或删除标签前，请关闭浏览器。Microvisor 启用期间，root 仍可更改标签，其他用户不能。
+
+软件包版 `microvisor-rules` 会安装 dpkg/APT、RPM/DNF、pacman 和 Portage 钩子。每次安装或升级软件包后，只要存在 `/etc/microvisor.yml`，钩子就会运行 `microvisor-rules apply`，因此软件包更新替换浏览器可执行文件时也会恢复标签。不使用常驻服务。钩子失败会被报告，但不会导致软件包操作失败。如果从 tarball 安装，或未通过软件包管理器更新浏览器，请再次运行 `sudo microvisor-rules apply`，并用 `getfattr` 检查标签。在 Gentoo 上，如果 `/etc/portage/bashrc` 已存在，请在其中添加 `source /usr/share/microvisor-rules/bashrc`。被拒绝的访问会记录到内核日志中，可用 `dmesg` 查看。
 
 ## 从 tarball 安装
 

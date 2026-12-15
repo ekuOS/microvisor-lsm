@@ -48,7 +48,9 @@ ls /home/nexryai/.config/google-chrome
 # Permission denied
 ```
 
-To preview the label commands first, run `microvisor-rules` without arguments. Stop the browser before changing or removing labels. Root can change labels while Microvisor is active; other users cannot. Check the browser executable's label after package updates, which may replace the executable. Denied access is recorded in the kernel log; inspect it with `dmesg`.
+To preview the label commands first, run `microvisor-rules` without arguments. Stop the browser before changing or removing labels. Root can change labels while Microvisor is active; other users cannot.
+
+The packaged `microvisor-rules` installs hooks for dpkg/APT, RPM/DNF, pacman, and Portage. After every package install or upgrade, they run `microvisor-rules apply` when `/etc/microvisor.yml` exists, restoring the browser executable's label when a package update replaces it. No background service is used. Hook failures are reported but do not fail the package transaction. If you installed from the tarball or updated a browser without the package manager, run `sudo microvisor-rules apply` again and verify the label with `getfattr`. On Gentoo, if `/etc/portage/bashrc` already exists, add `source /usr/share/microvisor-rules/bashrc` to it. Denied access is recorded in the kernel log; inspect it with `dmesg`.
 
 ## Install from the tarball
 
