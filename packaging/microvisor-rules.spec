@@ -24,5 +24,5 @@ install -Dm755 "%{SOURCE0}" "%{buildroot}%{_bindir}/microvisor-rules"
 
 %transfiletriggerin -- /
 if [ -r /etc/microvisor.yml ] && [ -x /usr/bin/microvisor-rules ]; then
-    /usr/bin/microvisor-rules apply || :
+    /usr/bin/microvisor-rules restore-exec || :
 fi

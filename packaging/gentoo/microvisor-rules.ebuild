@@ -20,7 +20,7 @@ src_install() {
 post_pkg_postinst() {
 	local root="${EROOT%/}"
 	if [[ -r "${root}/etc/microvisor.yml" && -x "${root}/usr/bin/microvisor-rules" ]]; then
-		"${root}/usr/bin/microvisor-rules" apply || true
+		"${root}/usr/bin/microvisor-rules" restore-exec || true
 	fi
 }
 EOF

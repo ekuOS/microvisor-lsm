@@ -76,7 +76,7 @@ jobs:
           fi
           status=0
           usage=$("$binary" --help 2>&1) || status=$?
-          if [[ $status != 1 || $usage != 'usage: microvisor-rules [apply] (reads /etc/microvisor.yml)' ]]; then
+          if [[ $status != 1 || $usage != 'usage: microvisor-rules [apply|restore-exec] (reads /etc/microvisor.yml)' ]]; then
               printf 'Unexpected output from packaged executable (status %s): %s\n' "$status" "$usage" >&2
               exit 1
           fi
@@ -155,7 +155,7 @@ jobs:
           cmp "$PWD/packaging/microvisor-rules.dpkg.cfg" \
               "$work/check-deb/etc/dpkg/dpkg.cfg.d/microvisor-rules"
           rpm2cpio "$rpm" | bsdtar -xOf - "./$payload" | cmp "$binary" -
-          rpm -qp --filetriggers "$rpm" | grep -F '/usr/bin/microvisor-rules apply'
+          rpm -qp --filetriggers "$rpm" | grep -F '/usr/bin/microvisor-rules restore-exec'
           bsdtar -xOf "$arch" "$payload" | cmp "$binary" -
           bsdtar -xOf "$arch" usr/share/libalpm/hooks/microvisor-rules.hook |
               cmp - "$PWD/packaging/microvisor-rules.pacman.hook"
@@ -230,7 +230,7 @@ jobs:
               printf "test\n" > /etc/microvisor.yml
               rm -f /tmp/microvisor-hook.log
               dpkg -i /work/dummy.deb
-              grep -Fx apply /tmp/microvisor-hook.log
+              grep -Fx restore-exec /tmp/microvisor-hook.log
           '
 
           docker run --rm --network=none -v "$work:/work:ro" fedora:44 sh -ec '
@@ -240,7 +240,7 @@ jobs:
               printf "test\n" > /etc/microvisor.yml
               rm -f /tmp/microvisor-hook.log
               rpm -i --nodeps /work/rpmbuild/RPMS/noarch/microvisor-hook-test-1-1.noarch.rpm
-              grep -Fx apply /tmp/microvisor-hook.log
+              grep -Fx restore-exec /tmp/microvisor-hook.log
           '
 
           docker run --rm --network=none -v "$work:/work:ro" archlinux:base sh -ec '
@@ -250,7 +250,7 @@ jobs:
               printf "test\n" > /etc/microvisor.yml
               rm -f /tmp/microvisor-hook.log
               pacman -U --noconfirm --nodeps /work/dummy.pkg.tar.zst
-              grep -Fx apply /tmp/microvisor-hook.log
+              grep -Fx restore-exec /tmp/microvisor-hook.log
           '
 
       - name: Build Gentoo GPKGs
@@ -423,7 +423,7 @@ jobs:
             printf 'test\n' > /etc/microvisor.yml
             rm -f /tmp/microvisor-hook.log
             emerge --nodeps --oneshot app-admin/microvisor-hook-test::ekuos-microvisor
-            grep -Fx apply /tmp/microvisor-hook.log
+            grep -Fx restore-exec /tmp/microvisor-hook.log
             chmod -R a+rX "$host"
         run: |
           set -euo pipefail
