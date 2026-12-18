@@ -7,7 +7,7 @@ description: ソースから Microvisor をビルドし、Linux カーネルで�
 
 ## 必要なもの
 
-- Linux 7.3.6 のソースツリー
+- Linux 7.3.9 のソースツリー
 - Clang、LLVM、GNU make
 - `microvisor-rules` ユーザー空間ツールをビルドするための Rust と Cargo
 
@@ -18,8 +18,8 @@ Microvisor のカーネルコードは C です。カーネルの Rust サポー
 オーバーレイは Microvisor LSM をカーネルソースに追加し、C ソースを配置します。リポジトリのルートで実行します。
 
 ```sh
-KERNEL=/path/to/linux-7.3.6
-patch -d "$KERNEL" -p1 < linux-7.3.6.patch
+KERNEL=/path/to/linux-7.3.9
+patch -d "$KERNEL" -p1 < linux-7.3.9.patch
 cp -r linux/security/microvisor "$KERNEL/security/"
 ```
 

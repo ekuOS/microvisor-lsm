@@ -7,7 +7,7 @@ description: 从源码构建 Microvisor 并在 Linux 内核中启用。
 
 ## 要求
 
-- Linux 7.3.6 源码树
+- Linux 7.3.9 源码树
 - Clang、LLVM 和 GNU make
 - 构建 `microvisor-rules` 用户空间工具所需的 Rust 和 Cargo
 
@@ -18,8 +18,8 @@ Microvisor 的内核代码使用 C。内核 Rust 支持是可选的，此 LSM �
 补丁会将 Microvisor LSM 添加到内核源码树，并提供其 C 源码。在仓库根目录执行：
 
 ```sh
-KERNEL=/path/to/linux-7.3.6
-patch -d "$KERNEL" -p1 < linux-7.3.6.patch
+KERNEL=/path/to/linux-7.3.9
+patch -d "$KERNEL" -p1 < linux-7.3.9.patch
 cp -r linux/security/microvisor "$KERNEL/security/"
 ```
 

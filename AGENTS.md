@@ -35,18 +35,18 @@ userspace rules generator is Rust, and other kernel code may use Rust.
 - `userspace/` — the optional `microvisor-rules` generator.
 - `packaging/` — the RPM spec, Gentoo ebuild, and container file used inline by
   the Pages workflow.
-- `linux-7.3.6.patch` — overlay for the Linux source tree.
+- `linux-7.3.9.patch` — overlay for the Linux source tree.
 - `.github/workflows/kernel.yml` — CI build and VM test run.
 
 ## Build into the kernel
 
 The overlay targets
-[Linux stable v7.3.6](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/?h=v7.3.6).
+[Linux stable v7.3.9](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/?h=v7.3.9).
 From the repository root, set `KERNEL` to the extracted source tree:
 
 ```sh
-KERNEL=/path/to/linux-7.3.6
-patch -d "$KERNEL" -p1 < linux-7.3.6.patch
+KERNEL=/path/to/linux-7.3.9
+patch -d "$KERNEL" -p1 < linux-7.3.9.patch
 cp -r linux/security/microvisor "$KERNEL/security/"
 cd "$KERNEL"
 ```
