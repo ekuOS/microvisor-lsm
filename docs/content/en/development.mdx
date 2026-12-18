@@ -9,7 +9,7 @@ instead, see [installation from a package repository](/en/installation).
 
 ## Requirements
 
-- Linux 7.3.6 source tree
+- Linux 7.3.9 source tree
 - Clang, LLVM, and GNU make
 - Rust and Cargo to build the `microvisor-rules` userspace tool
 
@@ -22,8 +22,8 @@ The overlay adds the Microvisor LSM to the kernel source tree and supplies its
 C sources. From the repository root:
 
 ```sh
-KERNEL=/path/to/linux-7.3.6
-patch -d "$KERNEL" -p1 < linux-7.3.6.patch
+KERNEL=/path/to/linux-7.3.9
+patch -d "$KERNEL" -p1 < linux-7.3.9.patch
 cp -r linux/security/microvisor "$KERNEL/security/"
 ```
 

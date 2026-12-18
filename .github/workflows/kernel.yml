@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Linux 7.3.6 / x86_64
+    name: Linux 7.3.9 / x86_64
     runs-on: ubuntu-24.04
     container: fedora:44
     timeout-minutes: 45
@@ -18,7 +18,7 @@ jobs:
       run:
         shell: bash
     env:
-      KERNEL_VERSION: "7.3.6"
+      KERNEL_VERSION: "7.3.9"
 
     steps:
       - name: Install kernel build dependencies
